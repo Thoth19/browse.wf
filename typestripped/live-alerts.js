@@ -57,7 +57,18 @@ const alertFissureVariants = {
     hard: "Steel Path",
     storm: "Void Storm (Railjack)",
 };
-const alertDefaultSchedule = { days: [true, true, true, true, true, true, true], start: "00:00", end: "00:00" };
+const alertDefaultWindow = { days: [true, true, true, true, true, true, true], start: "00:00", end: "00:00" };
+const alertDefaultSchedule = { windows: [alertDefaultWindow] };
+// Schedules used to be a single window; accept those (e.g. from an older export) as a one-window schedule.
+function alertNormaliseSchedule(schedule) {
+    if (!schedule) {
+        return undefined;
+    }
+    if (Array.isArray(schedule.windows)) {
+        return schedule;
+    }
+    return { windows: [{ days: schedule.days, start: schedule.start, end: schedule.end }] };
+}
 // ---- Config storage ----
 function alertNewId() {
     return Date.now().toString(36) + Math.trunc(Math.random() * 1e9).toString(36);
@@ -67,8 +78,13 @@ function alertLoadConfig() {
         const config = JSON.parse(localStorage.getItem(ALERT_CONFIG_KEY));
         if (config && config.defaults && Array.isArray(config.rules)) {
             config.defaults.filters ??= {};
+            config.defaults.schedule = alertNormaliseSchedule(config.defaults.schedule);
             for (const rule of config.rules) {
                 rule.filters ??= {};
+                rule.schedule = alertNormaliseSchedule(rule.schedule);
+                if (!rule.schedule) {
+                    delete rule.schedule;
+                }
             }
             return config;
         }
@@ -87,25 +103,28 @@ function alertTimeToMinutes(time) {
     const [h, m] = time.split(":").map(x => parseInt(x));
     return (h || 0) * 60 + (m || 0);
 }
-function alertIsInSchedule(schedule, date) {
-    const start = alertTimeToMinutes(schedule.start);
-    const end = alertTimeToMinutes(schedule.end);
+function alertIsInWindow(win, date) {
+    const start = alertTimeToMinutes(win.start);
+    const end = alertTimeToMinutes(win.end);
     const now = date.getHours() * 60 + date.getMinutes();
     const day = date.getDay();
     if (start == end) {
-        return schedule.days[day];
+        return win.days[day];
     }
     if (start < end) {
-        return schedule.days[day] && now >= start && now < end;
+        return win.days[day] && now >= start && now < end;
     }
     // Window wraps past midnight; the early-morning part belongs to the previous day's window.
     if (now >= start) {
-        return schedule.days[day];
+        return win.days[day];
     }
     if (now < end) {
-        return schedule.days[(day + 6) % 7];
+        return win.days[(day + 6) % 7];
     }
     return false;
+}
+function alertIsInSchedule(schedule, date) {
+    return schedule.windows.some(x => alertIsInWindow(x, date));
 }
 function alertEffectiveSchedule(rule) {
     return rule.schedule ?? alertConfig.defaults.schedule ?? alertDefaultSchedule;
@@ -289,8 +308,9 @@ function evaluateAlertRules() {
     }
 }
 // ---- Highlighting on the page ----
-// Marks rows (tagged with data-alert-id by live.ts) whose event currently passes an enabled rule's filters:
-// green if the rule's schedule is open right now, yellow if the event matches but the schedule is closed.
+// Marks rows (tagged with data-alert-id by live.ts) green when their event currently passes an enabled rule's
+// filters, whatever the schedule says. The schedule only decides notifications: the marker is 🔔 if a matching
+// rule's schedule is open right now and 🔕 if not.
 function highlightAlertMatches() {
     if (!window.ExportRegions || !window.dict || !window.ExportChallenges) {
         return;
@@ -311,25 +331,33 @@ function highlightAlertMatches() {
         }
     }
     document.querySelectorAll("[data-alert-id]").forEach(elm => {
-        elm.classList.remove("alert-match", "alert-match-closed");
+        elm.classList.remove("alert-match");
         elm.querySelector(".alert-match-marker")?.remove();
         const match = matches[elm.getAttribute("data-alert-id")];
         if (!match) {
             return;
         }
-        elm.classList.add(match.open.length ? "alert-match" : "alert-match-closed");
-        const marker = alertEl("span", "alert-match-marker", match.open.length ? "🔔 " : "💤 ");
-        marker.title = (match.open.length ? "Matches alert rule: " + match.open.join(", ") : "")
-            + (match.open.length && match.closed.length ? "\n" : "")
-            + (match.closed.length ? "Matches (outside schedule): " + match.closed.join(", ") : "");
+        elm.classList.add("alert-match");
+        const marker = alertEl("span", "alert-match-marker", match.open.length ? "🔔 " : "🔕 ");
+        marker.title = alertDescribeMatch(match);
         elm.firstElementChild?.prepend(marker);
     });
-    const green = activeEvents.filter(x => matches[x.id]?.open.length);
-    renderAlertMatchesCard(green.filter(x => !isOidMarkedAsCompleted(x.id)).map(x => ({ event: x, rules: matches[x.id].open })), activeEvents.filter(x => matches[x.id] && !matches[x.id].open.length).length, green.filter(x => isOidMarkedAsCompleted(x.id)).length);
+    const green = activeEvents.filter(x => matches[x.id]);
+    renderAlertMatchesCard(green.filter(x => !isOidMarkedAsCompleted(x.id)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => isOidMarkedAsCompleted(x.id)).length);
+}
+function alertDescribeMatch(match) {
+    const lines = [];
+    if (match.open.length) {
+        lines.push("Alerting: " + match.open.join(", "));
+    }
+    if (match.closed.length) {
+        lines.push("Matches, but outside the schedule so no alert right now: " + match.closed.join(", "));
+    }
+    return lines.join("\n");
 }
 // The summary card at the top of the page: everything currently highlighted green and not marked as completed,
 // soonest to expire first.
-function renderAlertMatchesCard(open, closedCount, completedCount) {
+function renderAlertMatchesCard(open, completedCount) {
     const card = document.getElementById("alert-matches-card");
     if (!card) {
         return;
@@ -344,14 +372,16 @@ function renderAlertMatchesCard(open, closedCount, completedCount) {
     else {
         const table = alertEl("table", "table table-sm table-hover table-borderless mb-0");
         const tbody = alertEl("tbody");
-        for (const { event, rules } of open.sort((a, b) => a.event.expiry - b.event.expiry)) {
+        for (const { event, match } of open.sort((a, b) => a.event.expiry - b.event.expiry)) {
             const tr = alertEl("tr", "alert-match");
-            tr.appendChild(alertEl("th", "text-nowrap", alertKindNames[event.kind]));
+            const kind = alertEl("th", "text-nowrap", (match.open.length ? "🔔 " : "🔕 ") + alertKindNames[event.kind]);
+            kind.title = alertDescribeMatch(match);
+            tr.appendChild(kind);
             const td = alertEl("td");
             td.append(event.label + " ");
             td.appendChild(createExpiryBadge(event.expiry));
             tr.appendChild(td);
-            tr.appendChild(alertEl("td", "text-secondary small text-end", rules.join(", ")));
+            tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed].join(", ")));
             tbody.appendChild(tr);
         }
         table.appendChild(tbody);
@@ -360,8 +390,8 @@ function renderAlertMatchesCard(open, closedCount, completedCount) {
     if (completedCount) {
         body.appendChild(alertEl("div", "small text-secondary mt-1", "✓ " + completedCount + " more marked as completed."));
     }
-    if (closedCount) {
-        body.appendChild(alertEl("div", "small text-secondary mt-1", "💤 " + closedCount + " more " + (closedCount == 1 ? "matches" : "match") + " outside your schedule."));
+    if (open.some(x => !x.match.open.length)) {
+        body.appendChild(alertEl("div", "small text-secondary mt-1", "🔕 = outside your schedule, so no notification right now."));
     }
 }
 // ---- Settings UI ----
@@ -529,40 +559,62 @@ function alertRenderSchedule(owner, isRule) {
     }
     owner.schedule ??= structuredClone(alertDefaultSchedule);
     const schedule = owner.schedule;
-    const days = alertEl("div", "btn-group btn-group-sm mb-1 me-2");
-    alertDayNames.forEach((name, i) => {
-        const button = alertEl("button", "btn " + (schedule.days[i] ? "btn-primary" : "btn-outline-secondary"), name);
-        button.type = "button";
-        button.onclick = () => {
-            schedule.days[i] = !schedule.days[i];
-            alertChanged(true);
+    schedule.windows.forEach((win, index) => {
+        const line = alertEl("div", "d-flex flex-wrap align-items-center gap-1 mb-1");
+        const days = alertEl("div", "btn-group btn-group-sm me-1");
+        alertDayNames.forEach((name, i) => {
+            const button = alertEl("button", "btn " + (win.days[i] ? "btn-primary" : "btn-outline-secondary"), name);
+            button.type = "button";
+            button.onclick = () => {
+                win.days[i] = !win.days[i];
+                alertChanged(true);
+            };
+            days.appendChild(button);
+        });
+        line.appendChild(days);
+        const start = alertEl("input", "form-control form-control-sm w-auto");
+        start.type = "time";
+        start.value = win.start;
+        start.onchange = () => {
+            win.start = start.value || "00:00";
+            alertChanged(false);
         };
-        days.appendChild(button);
+        const end = alertEl("input", "form-control form-control-sm w-auto");
+        end.type = "time";
+        end.value = win.end;
+        end.onchange = () => {
+            win.end = end.value || "00:00";
+            alertChanged(false);
+        };
+        line.append(alertEl("span", "small", "from"), start, alertEl("span", "small", "to"), end);
+        if (schedule.windows.length > 1) {
+            const remove = alertEl("button", "btn btn-sm btn-outline-danger ms-1", "Remove");
+            remove.type = "button";
+            remove.onclick = () => {
+                schedule.windows.splice(index, 1);
+                alertChanged(true);
+            };
+            line.appendChild(remove);
+        }
+        body.appendChild(line);
     });
-    body.appendChild(days);
-    const times = alertEl("div", "d-inline-flex align-items-center gap-1 small");
-    const start = alertEl("input", "form-control form-control-sm w-auto");
-    start.type = "time";
-    start.value = schedule.start;
-    start.onchange = () => {
-        schedule.start = start.value || "00:00";
-        alertChanged(false);
+    const add = alertEl("button", "btn btn-sm btn-outline-secondary mb-1", "+ Add time window");
+    add.type = "button";
+    add.onclick = () => {
+        schedule.windows.push({ days: [false, false, false, false, false, false, false], start: "18:00", end: "23:00" });
+        alertChanged(true);
     };
-    const end = alertEl("input", "form-control form-control-sm w-auto");
-    end.type = "time";
-    end.value = schedule.end;
-    end.onchange = () => {
-        schedule.end = end.value || "00:00";
-        alertChanged(false);
-    };
-    times.append("from", start, "to", end);
-    body.appendChild(times);
-    body.appendChild(alertEl("div", "small text-secondary", "Same start and end time = all day. An end time before the start time runs past midnight."));
+    body.appendChild(add);
+    body.appendChild(alertEl("div", "small text-secondary", "Alerts can fire whenever any window is open, so you can give different days different times."
+        + " Same start and end time = all day. An end time before the start time runs past midnight."));
     return row;
 }
+function alertDescribeWindow(win) {
+    const days = win.days.every(x => x) ? "every day" : (alertDayNames.filter((_, i) => win.days[i]).join(", ") || "never");
+    return days + (win.start == win.end ? ", all day" : ", " + win.start + "–" + win.end);
+}
 function alertDescribeSchedule(schedule) {
-    const days = schedule.days.every(x => x) ? "every day" : (alertDayNames.filter((_, i) => schedule.days[i]).join(", ") || "never");
-    return days + (schedule.start == schedule.end ? ", all day" : ", " + schedule.start + "–" + schedule.end);
+    return schedule.windows.map(alertDescribeWindow).join("; ") || "never";
 }
 function renderAlertPreviews() {
     const now = Date.now();
@@ -577,7 +629,7 @@ function renderAlertPreviews() {
         const inSchedule = alertIsInSchedule(alertEffectiveSchedule(rule), date);
         elm.innerHTML = "";
         elm.appendChild(alertEl("div", "fw-semibold", matching.length + " active " + (matching.length == 1 ? "event matches" : "events match") + " right now"
-            + (matching.length && !inSchedule ? " (outside this rule's schedule, so no alert yet)" : "")));
+            + (matching.length && !inSchedule ? " (highlighted, but outside this rule's schedule, so no alert yet)" : "")));
         for (const event of matching) {
             elm.appendChild(alertEl("div", undefined, "• " + event.label));
         }

@@ -14,7 +14,6 @@
 		.card-block:not(:last-child) { margin-bottom: .5rem; }
 		[data-collapse-toggle], [data-collapse-toggle] > span { cursor:pointer }
 		tr.alert-match > * { --bs-table-bg-type: rgba(var(--bs-success-rgb), .25); }
-		tr.alert-match-closed > * { --bs-table-bg-type: rgba(var(--bs-warning-rgb), .12); }
 		.alert-match-marker { cursor: help; }
 		.card:has([data-collapse-toggle].engaged) {
 			& .card-header { border-bottom: none }
@@ -398,6 +397,6 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="typestripped/live.js?lv1"></script>
-	<script src="typestripped/live-alerts.js?lv1"></script>
+	<script src="typestripped/live-alerts.js?lv2"></script>
 </body>
 </html>
