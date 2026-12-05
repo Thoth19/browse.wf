@@ -149,8 +149,10 @@ function updateBountyCycleLocalised() {
             rows[i].querySelector(".challenge").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
             rows[i].querySelector(".challenge").innerHTML = "";
             rows[i].querySelector(".challenge").appendChild(span);
+            rows[i].setAttribute("data-alert-id", "bounty:" + window.bountyCycle.expiry + ":" + syndicateTag + ":" + i);
         }
     }
+    refreshAlertHighlights();
 }
 function updateBountyCycle() {
     window.refresh_bounty_cycle_at = undefined;
@@ -449,6 +451,7 @@ async function updateSorties() {
     const tbody = document.createElement("tbody");
     for (const variant of sortie.Variants) {
         const tr = document.createElement("tr");
+        tr.setAttribute("data-alert-id", sortie._id.$oid);
         const th = document.createElement("th");
         th.textContent = toTitleCase(dict[ExportMissionTypes[variant.missionType].name]);
         tr.appendChild(th);
@@ -459,6 +462,7 @@ async function updateSorties() {
     }
     document.getElementById("sortie-table").innerHTML = "";
     document.getElementById("sortie-table").appendChild(tbody);
+    refreshAlertHighlights();
     if (window.last_sortie && window.last_sortie != sortie._id.$oid && localStorage.getItem("live.notif.sortie")) {
         sendNotification("A new sortie is available.");
     }
@@ -805,6 +809,7 @@ function toggleOidCompletion(oid) {
         arr.push(oid);
     }
     localStorage.setItem("oids_completed", JSON.stringify(arr));
+    refreshAlertHighlights();
 }
 function createCompletionToggle(oid) {
     let what = "completed";
@@ -915,6 +920,7 @@ async function updateFissures() {
     const fissures = [];
     for (const fissure of window.worldState.ActiveMissions) {
         fissures.push({
+            Id: fissure._id.$oid,
             Category: fissure.Hard ? "sp-fissures" : "fissures",
             Hard: fissure.Hard,
             Activation: fissure.Activation,
@@ -925,6 +931,7 @@ async function updateFissures() {
     }
     for (const fissure of window.worldState.VoidStorms) {
         fissures.push({
+            Id: fissure._id.$oid,
             Category: "rj-fissures",
             Hard: false,
             Activation: fissure.Activation,
@@ -947,6 +954,7 @@ async function updateFissures() {
         }
         else if (Date.now() < fissure.Expiry.$date.$numberLong) {
             const tr = document.createElement("tr");
+            tr.setAttribute("data-alert-id", fissure.Id);
             const th = document.createElement("th");
             if (fissure.Modifier != last_tier[fissure.Hard]) {
                 th.textContent = fissureTiers[fissure.Modifier] ?? fissure.Modifier;
@@ -986,6 +994,13 @@ async function updateFissures() {
     document.getElementById("sp-fissures-table").appendChild(tbody["sp-fissures"]);
     document.getElementById("rj-fissures-table").innerHTML = "";
     document.getElementById("rj-fissures-table").appendChild(tbody["rj-fissures"]);
+    refreshAlertHighlights();
+}
+// Rows tagged with data-alert-id are highlighted by live-alerts.ts when they match an alert rule.
+function refreshAlertHighlights() {
+    if ("highlightAlertMatches" in window) {
+        window.highlightAlertMatches();
+    }
 }
 function conquestRiskTagToLoc(tag) {
     if (tag == "EMPBlackHole") {

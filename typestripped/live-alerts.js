@@ -1,0 +1,767 @@
+const ALERT_CONFIG_KEY = "live.alerts.config";
+const ALERT_SENT_KEY = "live.alerts.sent";
+const alertKindNames = {
+    fissure: "Void Fissure",
+    sortie: "Sortie",
+    bounty: "Bounty",
+};
+const alertFieldNames = {
+    fissureVariant: "Fissure type",
+    era: "Relic era",
+    board: "Bounty board",
+    tier: "Bounty tier",
+    objective: "Bonus objective",
+    missionType: "Mission type",
+    faction: "Faction",
+    modifier: "Sortie modifier",
+};
+const alertKindFields = {
+    fissure: ["fissureVariant", "era", "missionType", "faction"],
+    sortie: ["missionType", "faction", "modifier"],
+    bounty: ["board", "tier", "objective", "missionType", "faction"],
+};
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "missionType", "faction", "modifier"];
+// Enemy levels & rewards per bounty tier, as shown in the bounty table on live.php.
+const alertBountyTiers = {
+    ZarimanSyndicate: [
+        ["50-55", "1/2 Voidplume Quills"],
+        ["60-65", "2/3 Voidplume Quills"],
+        ["70-75", "3/5 Voidplume Quills"],
+        ["90-95", "4/6 Voidplume Quills"],
+        ["110-115", "5/8 Voidplume Quills"],
+    ],
+    EntratiLabSyndicate: [
+        ["55-60", "1000/1500 standing"],
+        ["65-70", "2000/3000 standing"],
+        ["75-80", "3000/4500 standing"],
+        ["95-100", "4000/6000 standing"],
+        ["115-120", "5000/7500 standing"],
+    ],
+    HexSyndicate: [
+        ["65-70", "1000/1500 standing"],
+        ["75-80", "2000/3000 standing"],
+        ["85-90", "3000/4500 standing"],
+        ["95-100", "4000/6000 standing"],
+        ["105-110", "5000/7500 standing"],
+        ["115-120", "6000/9000 standing"],
+        ["125-130", "7500/11250 standing"],
+    ],
+};
+const alertBoards = {
+    ZarimanSyndicate: { name: "/Lotus/Language/Syndicates/ZarimanName", challengePrefix: "/Lotus/Types/Challenges/Zariman/" },
+    EntratiLabSyndicate: { name: "/Lotus/Language/EntratiLab/EntratiGeneral/EntratiLabSyndicateName", challengePrefix: "/Lotus/Types/Challenges/EntratiLab/" },
+    HexSyndicate: { name: "/Lotus/Language/1999/MessengerHexName", challengePrefix: "/Lotus/Types/Challenges/Vania/" },
+};
+const alertFissureVariants = {
+    normal: "Normal",
+    hard: "Steel Path",
+    storm: "Void Storm (Railjack)",
+};
+const alertDefaultSchedule = { days: [true, true, true, true, true, true, true], start: "00:00", end: "00:00" };
+// ---- Config storage ----
+function alertNewId() {
+    return Date.now().toString(36) + Math.trunc(Math.random() * 1e9).toString(36);
+}
+function alertLoadConfig() {
+    try {
+        const config = JSON.parse(localStorage.getItem(ALERT_CONFIG_KEY));
+        if (config && config.defaults && Array.isArray(config.rules)) {
+            config.defaults.filters ??= {};
+            for (const rule of config.rules) {
+                rule.filters ??= {};
+            }
+            return config;
+        }
+    }
+    catch (e) {
+        console.error(e);
+    }
+    return { enabled: false, defaults: { schedule: structuredClone(alertDefaultSchedule), filters: {} }, rules: [] };
+}
+let alertConfig = alertLoadConfig();
+function alertSaveConfig() {
+    localStorage.setItem(ALERT_CONFIG_KEY, JSON.stringify(alertConfig));
+}
+// ---- Matching ----
+function alertTimeToMinutes(time) {
+    const [h, m] = time.split(":").map(x => parseInt(x));
+    return (h || 0) * 60 + (m || 0);
+}
+function alertIsInSchedule(schedule, date) {
+    const start = alertTimeToMinutes(schedule.start);
+    const end = alertTimeToMinutes(schedule.end);
+    const now = date.getHours() * 60 + date.getMinutes();
+    const day = date.getDay();
+    if (start == end) {
+        return schedule.days[day];
+    }
+    if (start < end) {
+        return schedule.days[day] && now >= start && now < end;
+    }
+    // Window wraps past midnight; the early-morning part belongs to the previous day's window.
+    if (now >= start) {
+        return schedule.days[day];
+    }
+    if (now < end) {
+        return schedule.days[(day + 6) % 7];
+    }
+    return false;
+}
+function alertEffectiveSchedule(rule) {
+    return rule.schedule ?? alertConfig.defaults.schedule ?? alertDefaultSchedule;
+}
+function alertEffectiveField(rule, field) {
+    return rule.filters[field] ?? alertConfig.defaults.filters[field] ?? { allow: [], deny: [] };
+}
+// Returns why the event was rejected, or undefined if it passes all filters. Events with several values for a
+// field (e.g. the 3 missions of a sortie) are rejected if any value is denied and pass if any value is allowed.
+function alertRejectReason(rule, event) {
+    for (const field of alertKindFields[rule.kind]) {
+        const values = event.attrs[field];
+        if (!values) {
+            continue;
+        }
+        const config = alertEffectiveField(rule, field);
+        if (config.deny.some(x => values.includes(x))) {
+            return alertFieldNames[field] + " is denied";
+        }
+        if (config.allow.length != 0 && !config.allow.some(x => values.includes(x))) {
+            return alertFieldNames[field] + " is not allowed";
+        }
+    }
+    return undefined;
+}
+// ---- Events ----
+function alertNormaliseChallenge(uniqueName) {
+    // Same as getNormalisedChallengeName in wf.browse.oracle: groups the Easy/Hard/VeryHard variants of a challenge.
+    let name = uniqueName.split("/").pop();
+    const i = ["Easy", "VeryHard", "Hard", "Challenge"].map(x => name.indexOf(x)).find(x => x != -1);
+    if (i !== undefined) {
+        name = name.substring(0, i);
+    }
+    return name;
+}
+// The description says what to do ("Kill 20 enemies as Operator"); the name is flavour text. Without a count
+// (for the option list, where Easy/Hard variants are merged) the number is shown as "#".
+function alertChallengeText(challenge, withCount) {
+    const text = (dict[challenge.description] ?? dict[challenge.name] ?? "").split("\r\n").pop();
+    return text.split("|COUNT|").join(withCount ? challenge.requiredCount.toString() : "#").replace(/\|[A-Z_]+\|/g, "").trim();
+}
+function alertNodeLocation(node) {
+    return dict[node.name] + ", " + dict[node.systemName];
+}
+function alertCollectEvents() {
+    const events = [];
+    const worldState = window.worldState;
+    if (worldState) {
+        for (const fissure of worldState.ActiveMissions ?? []) {
+            const node = ExportRegions[fissure.Node];
+            if (!node) {
+                continue;
+            }
+            const variant = fissure.Hard ? "hard" : "normal";
+            events.push({
+                id: fissure._id.$oid,
+                kind: "fissure",
+                activation: parseInt(fissure.Activation.$date.$numberLong),
+                expiry: parseInt(fissure.Expiry.$date.$numberLong),
+                label: (fissureTiers[fissure.Modifier] ?? fissure.Modifier) + " " + toTitleCase(dict[node.missionName])
+                    + (fissure.Hard ? " (Steel Path)" : "") + " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "")
+                    + " @ " + alertNodeLocation(node),
+                attrs: {
+                    fissureVariant: [variant],
+                    era: [fissure.Modifier],
+                    missionType: [node.missionType],
+                    faction: [node.faction],
+                },
+            });
+        }
+        for (const storm of worldState.VoidStorms ?? []) {
+            const node = ExportRegions[storm.Node];
+            if (!node) {
+                continue;
+            }
+            events.push({
+                id: storm._id.$oid,
+                kind: "fissure",
+                activation: parseInt(storm.Activation.$date.$numberLong),
+                expiry: parseInt(storm.Expiry.$date.$numberLong),
+                label: (fissureTiers[storm.ActiveMissionTier] ?? storm.ActiveMissionTier) + " Void Storm - " + toTitleCase(dict[node.missionName]) + " @ " + alertNodeLocation(node),
+                attrs: {
+                    fissureVariant: ["storm"],
+                    era: [storm.ActiveMissionTier],
+                    missionType: [node.missionType],
+                    faction: [node.faction],
+                },
+            });
+        }
+        for (const sortie of worldState.Sorties ?? []) {
+            const nodes = sortie.Variants.map(x => ExportRegions[x.node]).filter(x => x);
+            events.push({
+                id: sortie._id.$oid,
+                kind: "sortie",
+                activation: parseInt(sortie.Activation.$date.$numberLong),
+                expiry: parseInt(sortie.Expiry.$date.$numberLong),
+                label: "Sortie: " + sortie.Variants.map(x => toTitleCase(dict[ExportMissionTypes[x.missionType]?.name] ?? x.missionType) + " (" + (sortieModifiers[x.modifierType] ?? x.modifierType) + ")").join(", "),
+                attrs: {
+                    missionType: sortie.Variants.map(x => x.missionType),
+                    faction: nodes.map(x => x.faction),
+                    modifier: sortie.Variants.map(x => x.modifierType),
+                },
+            });
+        }
+    }
+    const bountyCycle = window.bountyCycle;
+    if (bountyCycle) {
+        for (const [board, bounties] of Object.entries(bountyCycle.bounties)) {
+            if (!alertBoards[board]) {
+                continue;
+            }
+            bounties.forEach((bounty, i) => {
+                const node = ExportRegions[bounty.node];
+                const challenge = ExportChallenges[bounty.challenge];
+                const faction = (board == "ZarimanSyndicate" ? bountyCycle.zarimanFaction : node?.faction);
+                events.push({
+                    id: "bounty:" + bountyCycle.expiry + ":" + board + ":" + i,
+                    kind: "bounty",
+                    activation: 0, // the oracle only reports bounties for the current cycle
+                    expiry: bountyCycle.expiry,
+                    label: dict[alertBoards[board].name] + " bounty " + (i + 1) + ": "
+                        + (node ? toTitleCase(dict[node.missionName]) + " @ " + dict[node.name] : bounty.node)
+                        + " - " + (challenge ? alertChallengeText(challenge, true) : bounty.challenge),
+                    attrs: {
+                        board: [board],
+                        tier: [board + ":" + i],
+                        objective: [alertNormaliseChallenge(bounty.challenge)],
+                        missionType: node ? [node.missionType] : [],
+                        faction: faction ? [faction] : [],
+                    },
+                });
+            });
+        }
+    }
+    return events;
+}
+function alertIsActive(event, now) {
+    return now >= event.activation && now < event.expiry;
+}
+// ---- Evaluation ----
+function alertLoadSent() {
+    try {
+        return JSON.parse(localStorage.getItem(ALERT_SENT_KEY)) ?? {};
+    }
+    catch (e) {
+        return {};
+    }
+}
+function evaluateAlertRules() {
+    if (!alertConfig.enabled || !window.ExportRegions || !window.dict) {
+        return;
+    }
+    const now = Date.now();
+    const date = new Date(now);
+    const sent = alertLoadSent();
+    for (const [id, expiry] of Object.entries(sent)) {
+        if (expiry < now) {
+            delete sent[id];
+        }
+    }
+    const messages = [];
+    for (const event of alertCollectEvents()) {
+        if (sent[event.id] || !alertIsActive(event, now) || isOidMarkedAsCompleted(event.id)) {
+            continue;
+        }
+        const rules = alertConfig.rules.filter(rule => rule.enabled
+            && rule.kind == event.kind
+            && alertIsInSchedule(alertEffectiveSchedule(rule), date)
+            && alertRejectReason(rule, event) === undefined);
+        if (rules.length != 0) {
+            sent[event.id] = event.expiry;
+            messages.push(event.label + " [" + rules.map(x => x.name).join(", ") + "]");
+        }
+    }
+    localStorage.setItem(ALERT_SENT_KEY, JSON.stringify(sent));
+    if (messages.length > 3) {
+        sendNotification(messages.length + " events match your alert rules:\n" + messages.join("\n"));
+    }
+    else {
+        messages.forEach(x => sendNotification(x));
+    }
+}
+// ---- Highlighting on the page ----
+// Marks rows (tagged with data-alert-id by live.ts) whose event currently passes an enabled rule's filters:
+// green if the rule's schedule is open right now, yellow if the event matches but the schedule is closed.
+function highlightAlertMatches() {
+    if (!window.ExportRegions || !window.dict || !window.ExportChallenges) {
+        return;
+    }
+    const now = Date.now();
+    const date = new Date(now);
+    const matches = {};
+    const activeEvents = alertCollectEvents();
+    for (const event of activeEvents) {
+        if (!alertIsActive(event, now)) {
+            continue;
+        }
+        for (const rule of alertConfig.rules) {
+            if (rule.enabled && rule.kind == event.kind && alertRejectReason(rule, event) === undefined) {
+                matches[event.id] ??= { open: [], closed: [] };
+                matches[event.id][alertIsInSchedule(alertEffectiveSchedule(rule), date) ? "open" : "closed"].push(rule.name);
+            }
+        }
+    }
+    document.querySelectorAll("[data-alert-id]").forEach(elm => {
+        elm.classList.remove("alert-match", "alert-match-closed");
+        elm.querySelector(".alert-match-marker")?.remove();
+        const match = matches[elm.getAttribute("data-alert-id")];
+        if (!match) {
+            return;
+        }
+        elm.classList.add(match.open.length ? "alert-match" : "alert-match-closed");
+        const marker = alertEl("span", "alert-match-marker", match.open.length ? "🔔 " : "💤 ");
+        marker.title = (match.open.length ? "Matches alert rule: " + match.open.join(", ") : "")
+            + (match.open.length && match.closed.length ? "\n" : "")
+            + (match.closed.length ? "Matches (outside schedule): " + match.closed.join(", ") : "");
+        elm.firstElementChild?.prepend(marker);
+    });
+    const green = activeEvents.filter(x => matches[x.id]?.open.length);
+    renderAlertMatchesCard(green.filter(x => !isOidMarkedAsCompleted(x.id)).map(x => ({ event: x, rules: matches[x.id].open })), activeEvents.filter(x => matches[x.id] && !matches[x.id].open.length).length, green.filter(x => isOidMarkedAsCompleted(x.id)).length);
+}
+// The summary card at the top of the page: everything currently highlighted green and not marked as completed,
+// soonest to expire first.
+function renderAlertMatchesCard(open, closedCount, completedCount) {
+    const card = document.getElementById("alert-matches-card");
+    if (!card) {
+        return;
+    }
+    card.classList.toggle("d-none", !alertConfig.rules.some(x => x.enabled));
+    document.getElementById("alert-matches-count").textContent = open.length ? "(" + open.length + ")" : "";
+    const body = document.getElementById("alert-matches-body");
+    body.innerHTML = "";
+    if (open.length == 0) {
+        body.appendChild(alertEl("span", "text-secondary", "Nothing matches your alert rules right now."));
+    }
+    else {
+        const table = alertEl("table", "table table-sm table-hover table-borderless mb-0");
+        const tbody = alertEl("tbody");
+        for (const { event, rules } of open.sort((a, b) => a.event.expiry - b.event.expiry)) {
+            const tr = alertEl("tr", "alert-match");
+            tr.appendChild(alertEl("th", "text-nowrap", alertKindNames[event.kind]));
+            const td = alertEl("td");
+            td.append(event.label + " ");
+            td.appendChild(createExpiryBadge(event.expiry));
+            tr.appendChild(td);
+            tr.appendChild(alertEl("td", "text-secondary small text-end", rules.join(", ")));
+            tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        body.appendChild(table);
+    }
+    if (completedCount) {
+        body.appendChild(alertEl("div", "small text-secondary mt-1", "✓ " + completedCount + " more marked as completed."));
+    }
+    if (closedCount) {
+        body.appendChild(alertEl("div", "small text-secondary mt-1", "💤 " + closedCount + " more " + (closedCount == 1 ? "matches" : "match") + " outside your schedule."));
+    }
+}
+// ---- Settings UI ----
+let alertOptionsCache;
+function alertGetOptions() {
+    if (alertOptionsCache) {
+        return alertOptionsCache;
+    }
+    const byLabel = (a, b) => a[1].localeCompare(b[1]);
+    const objectives = [];
+    for (const [board, info] of Object.entries(alertBoards)) {
+        const seen = new Set();
+        const boardObjectives = [];
+        for (const [uniqueName, challenge] of Object.entries(ExportChallenges)) {
+            if (uniqueName.startsWith(info.challengePrefix)) {
+                const normalised = alertNormaliseChallenge(uniqueName);
+                if (!seen.has(normalised)) {
+                    seen.add(normalised);
+                    boardObjectives.push([normalised, dict[alertBoards[board].name] + ": " + (alertChallengeText(challenge, false) || normalised)]);
+                }
+            }
+        }
+        objectives.push(...boardObjectives.sort(byLabel));
+    }
+    alertOptionsCache = {
+        fissureVariant: Object.entries(alertFissureVariants),
+        era: Object.entries(fissureTiers),
+        board: Object.entries(alertBoards).map(([tag, info]) => [tag, dict[info.name] ?? tag]),
+        tier: Object.entries(alertBountyTiers).flatMap(([tag, tiers]) => tiers.map(([levels, reward], i) => [tag + ":" + i, (dict[alertBoards[tag].name] ?? tag) + " tier " + (i + 1) + " · level " + levels + " · " + reward])),
+        objective: objectives,
+        missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
+        faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
+        modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value]).sort(byLabel),
+    };
+    return alertOptionsCache;
+}
+function alertEl(tag, className, text) {
+    const elm = document.createElement(tag);
+    if (className) {
+        elm.className = className;
+    }
+    if (text !== undefined) {
+        elm.textContent = text;
+    }
+    return elm;
+}
+function alertChanged(rerender) {
+    alertSaveConfig();
+    highlightAlertMatches();
+    if (rerender) {
+        renderAlertSettings();
+    }
+    else {
+        renderAlertPreviews();
+    }
+}
+function alertRenderValueList(field, values, variant, placeholder) {
+    const options = alertGetOptions()[field];
+    const labelOf = (value) => options.find(x => x[0] == value)?.[1] ?? value;
+    const container = alertEl("div", "d-flex flex-wrap align-items-center gap-1");
+    for (const value of values) {
+        const chip = alertEl("span", "badge text-bg-" + variant + " d-inline-flex align-items-center", labelOf(value));
+        const remove = alertEl("button", "btn-close btn-close-white ms-1");
+        remove.style.fontSize = ".5rem";
+        remove.title = "Remove";
+        remove.onclick = () => {
+            values.splice(values.indexOf(value), 1);
+            alertChanged(true);
+        };
+        chip.appendChild(remove);
+        container.appendChild(chip);
+    }
+    const select = alertEl("select", "form-select form-select-sm w-auto");
+    select.appendChild(alertEl("option", undefined, placeholder));
+    for (const [value, label] of options) {
+        if (!values.includes(value)) {
+            const option = alertEl("option", undefined, label);
+            option.value = value;
+            select.appendChild(option);
+        }
+    }
+    select.onchange = () => {
+        if (select.value && select.selectedIndex != 0) {
+            values.push(select.value);
+            alertChanged(true);
+        }
+    };
+    container.appendChild(select);
+    return container;
+}
+function alertRenderField(field, owner, isRule) {
+    const row = alertEl("div", "row g-2 mb-2 align-items-start");
+    const label = alertEl("div", "col-md-3 col-form-label-sm fw-semibold", alertFieldNames[field]);
+    row.appendChild(label);
+    const body = alertEl("div", "col-md-9");
+    row.appendChild(body);
+    if (isRule) {
+        const mode = alertEl("select", "form-select form-select-sm w-auto mb-1");
+        mode.appendChild(alertEl("option", undefined, "Use default"));
+        mode.appendChild(alertEl("option", undefined, "Custom"));
+        mode.selectedIndex = owner.filters[field] ? 1 : 0;
+        mode.onchange = () => {
+            if (mode.selectedIndex == 1) {
+                owner.filters[field] = structuredClone(alertConfig.defaults.filters[field] ?? { allow: [], deny: [] });
+            }
+            else {
+                delete owner.filters[field];
+            }
+            alertChanged(true);
+        };
+        body.appendChild(mode);
+        if (!owner.filters[field]) {
+            const inherited = alertConfig.defaults.filters[field];
+            body.appendChild(alertEl("div", "small text-secondary", inherited && (inherited.allow.length || inherited.deny.length)
+                ? "Default: " + alertDescribeField(field, inherited)
+                : "Default: anything"));
+            return row;
+        }
+    }
+    owner.filters[field] ??= { allow: [], deny: [] };
+    const config = owner.filters[field];
+    body.appendChild(alertRenderValueList(field, config.allow, "success", "Allow… (empty = anything)"));
+    const deny = alertRenderValueList(field, config.deny, "danger", "Deny…");
+    deny.classList.add("mt-1");
+    body.appendChild(deny);
+    return row;
+}
+function alertDescribeField(field, config) {
+    const options = alertGetOptions()[field];
+    const labelOf = (value) => options.find(x => x[0] == value)?.[1] ?? value;
+    const parts = [];
+    if (config.allow.length) {
+        parts.push("only " + config.allow.map(labelOf).join(", "));
+    }
+    if (config.deny.length) {
+        parts.push("not " + config.deny.map(labelOf).join(", "));
+    }
+    return parts.join("; ");
+}
+const alertDayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function alertRenderSchedule(owner, isRule) {
+    const row = alertEl("div", "row g-2 mb-2 align-items-start");
+    row.appendChild(alertEl("div", "col-md-3 col-form-label-sm fw-semibold", "Schedule"));
+    const body = alertEl("div", "col-md-9");
+    row.appendChild(body);
+    if (isRule) {
+        const mode = alertEl("select", "form-select form-select-sm w-auto mb-1");
+        mode.appendChild(alertEl("option", undefined, "Use default"));
+        mode.appendChild(alertEl("option", undefined, "Custom"));
+        mode.selectedIndex = owner.schedule ? 1 : 0;
+        mode.onchange = () => {
+            if (mode.selectedIndex == 1) {
+                owner.schedule = structuredClone(alertConfig.defaults.schedule ?? alertDefaultSchedule);
+            }
+            else {
+                delete owner.schedule;
+            }
+            alertChanged(true);
+        };
+        body.appendChild(mode);
+        if (!owner.schedule) {
+            body.appendChild(alertEl("div", "small text-secondary", "Default: " + alertDescribeSchedule(alertConfig.defaults.schedule ?? alertDefaultSchedule)));
+            return row;
+        }
+    }
+    owner.schedule ??= structuredClone(alertDefaultSchedule);
+    const schedule = owner.schedule;
+    const days = alertEl("div", "btn-group btn-group-sm mb-1 me-2");
+    alertDayNames.forEach((name, i) => {
+        const button = alertEl("button", "btn " + (schedule.days[i] ? "btn-primary" : "btn-outline-secondary"), name);
+        button.type = "button";
+        button.onclick = () => {
+            schedule.days[i] = !schedule.days[i];
+            alertChanged(true);
+        };
+        days.appendChild(button);
+    });
+    body.appendChild(days);
+    const times = alertEl("div", "d-inline-flex align-items-center gap-1 small");
+    const start = alertEl("input", "form-control form-control-sm w-auto");
+    start.type = "time";
+    start.value = schedule.start;
+    start.onchange = () => {
+        schedule.start = start.value || "00:00";
+        alertChanged(false);
+    };
+    const end = alertEl("input", "form-control form-control-sm w-auto");
+    end.type = "time";
+    end.value = schedule.end;
+    end.onchange = () => {
+        schedule.end = end.value || "00:00";
+        alertChanged(false);
+    };
+    times.append("from", start, "to", end);
+    body.appendChild(times);
+    body.appendChild(alertEl("div", "small text-secondary", "Same start and end time = all day. An end time before the start time runs past midnight."));
+    return row;
+}
+function alertDescribeSchedule(schedule) {
+    const days = schedule.days.every(x => x) ? "every day" : (alertDayNames.filter((_, i) => schedule.days[i]).join(", ") || "never");
+    return days + (schedule.start == schedule.end ? ", all day" : ", " + schedule.start + "–" + schedule.end);
+}
+function renderAlertPreviews() {
+    const now = Date.now();
+    const date = new Date(now);
+    const events = alertCollectEvents().filter(x => alertIsActive(x, now));
+    document.querySelectorAll("[data-alert-preview]").forEach(elm => {
+        const rule = alertConfig.rules.find(x => x.id == elm.getAttribute("data-alert-preview"));
+        if (!rule) {
+            return;
+        }
+        const matching = events.filter(x => x.kind == rule.kind && alertRejectReason(rule, x) === undefined);
+        const inSchedule = alertIsInSchedule(alertEffectiveSchedule(rule), date);
+        elm.innerHTML = "";
+        elm.appendChild(alertEl("div", "fw-semibold", matching.length + " active " + (matching.length == 1 ? "event matches" : "events match") + " right now"
+            + (matching.length && !inSchedule ? " (outside this rule's schedule, so no alert yet)" : "")));
+        for (const event of matching) {
+            elm.appendChild(alertEl("div", undefined, "• " + event.label));
+        }
+        const rejected = events.filter(x => x.kind == rule.kind && !matching.includes(x));
+        if (rejected.length) {
+            const details = alertEl("details", "mt-1 text-secondary");
+            details.appendChild(alertEl("summary", undefined, "Why don't the other " + rejected.length + " match?"));
+            for (const event of rejected) {
+                details.appendChild(alertEl("div", undefined, "• " + event.label + " — " + alertRejectReason(rule, event)));
+            }
+            elm.appendChild(details);
+        }
+    });
+}
+function renderAlertSettings() {
+    const root = document.getElementById("alert-rules-body");
+    root.innerHTML = "";
+    // Master switch
+    {
+        const div = alertEl("div", "form-check form-switch mb-3");
+        const input = alertEl("input", "form-check-input");
+        input.type = "checkbox";
+        input.id = "alert-rules-enabled";
+        input.checked = alertConfig.enabled;
+        input.onchange = () => {
+            alertConfig.enabled = input.checked;
+            if (input.checked && Notification.permission != "granted") {
+                Notification.requestPermission();
+            }
+            alertChanged(false);
+            updateAlertRulesButton();
+            evaluateAlertRules();
+        };
+        const label = alertEl("label", "form-check-label", "Send notifications for events matching these rules (only while this page is open)");
+        label.htmlFor = input.id;
+        div.append(input, label);
+        root.appendChild(div);
+    }
+    // Defaults
+    {
+        const card = alertEl("div", "card mb-3");
+        card.appendChild(alertEl("div", "card-header fw-semibold", "Defaults (used by every rule unless the rule overrides them)"));
+        const body = alertEl("div", "card-body");
+        body.appendChild(alertRenderSchedule(alertConfig.defaults, false));
+        for (const field of alertAllFields) {
+            body.appendChild(alertRenderField(field, alertConfig.defaults, false));
+        }
+        card.appendChild(body);
+        root.appendChild(card);
+    }
+    // Rules
+    alertConfig.rules.forEach((rule, index) => {
+        const card = alertEl("div", "card mb-3" + (rule.enabled ? "" : " opacity-75"));
+        const header = alertEl("div", "card-header d-flex align-items-center gap-2");
+        const enabled = alertEl("input", "form-check-input mt-0");
+        enabled.type = "checkbox";
+        enabled.checked = rule.enabled;
+        enabled.title = "Enabled";
+        enabled.onchange = () => {
+            rule.enabled = enabled.checked;
+            alertChanged(true);
+        };
+        const name = alertEl("input", "form-control form-control-sm");
+        name.value = rule.name;
+        name.onchange = () => {
+            rule.name = name.value;
+            alertChanged(false);
+        };
+        const kind = alertEl("select", "form-select form-select-sm w-auto");
+        for (const [key, label] of Object.entries(alertKindNames)) {
+            const option = alertEl("option", undefined, label);
+            option.value = key;
+            kind.appendChild(option);
+        }
+        kind.value = rule.kind;
+        kind.onchange = () => {
+            rule.kind = kind.value;
+            alertChanged(true);
+        };
+        const duplicate = alertEl("button", "btn btn-sm btn-outline-secondary", "Copy");
+        duplicate.onclick = () => {
+            const copy = structuredClone(rule);
+            copy.id = alertNewId();
+            copy.name += " (copy)";
+            alertConfig.rules.splice(index + 1, 0, copy);
+            alertChanged(true);
+        };
+        const remove = alertEl("button", "btn btn-sm btn-outline-danger", "Delete");
+        remove.onclick = () => {
+            if (confirm("Delete the rule \"" + rule.name + "\"?")) {
+                alertConfig.rules.splice(index, 1);
+                alertChanged(true);
+            }
+        };
+        header.append(enabled, name, kind, duplicate, remove);
+        card.appendChild(header);
+        const body = alertEl("div", "card-body");
+        body.appendChild(alertRenderSchedule(rule, true));
+        for (const field of alertKindFields[rule.kind]) {
+            body.appendChild(alertRenderField(field, rule, true));
+        }
+        const preview = alertEl("div", "small border-top pt-2");
+        preview.setAttribute("data-alert-preview", rule.id);
+        body.appendChild(preview);
+        card.appendChild(body);
+        root.appendChild(card);
+    });
+    // Actions
+    {
+        const div = alertEl("div", "d-flex flex-wrap gap-2 mb-3");
+        for (const kind of Object.keys(alertKindNames)) {
+            const add = alertEl("button", "btn btn-sm btn-primary", "+ " + alertKindNames[kind] + " rule");
+            add.onclick = () => {
+                alertConfig.rules.push({ id: alertNewId(), name: "New " + alertKindNames[kind].toLowerCase() + " rule", enabled: true, kind, filters: {} });
+                alertChanged(true);
+            };
+            div.appendChild(add);
+        }
+        const test = alertEl("button", "btn btn-sm btn-outline-secondary ms-auto", "Send test notification");
+        test.onclick = () => {
+            if (Notification.permission != "granted") {
+                Notification.requestPermission().then(() => sendNotification("This is an example notification."));
+            }
+            else {
+                sendNotification("This is an example notification.");
+            }
+        };
+        const reset = alertEl("button", "btn btn-sm btn-outline-secondary", "Forget sent alerts");
+        reset.title = "Lets events that already alerted alert again";
+        reset.onclick = () => {
+            localStorage.removeItem(ALERT_SENT_KEY);
+            evaluateAlertRules();
+        };
+        div.append(test, reset);
+        root.appendChild(div);
+    }
+    // Import / export
+    {
+        const details = alertEl("details");
+        details.appendChild(alertEl("summary", "small text-secondary", "Import / export rules"));
+        const textarea = alertEl("textarea", "form-control form-control-sm font-monospace mt-2");
+        textarea.rows = 6;
+        textarea.value = JSON.stringify(alertConfig, undefined, "\t");
+        const apply = alertEl("button", "btn btn-sm btn-outline-primary mt-2", "Replace my rules with this");
+        apply.onclick = () => {
+            try {
+                const config = JSON.parse(textarea.value);
+                if (!config || !config.defaults || !Array.isArray(config.rules)) {
+                    throw new Error("Missing defaults or rules");
+                }
+                localStorage.setItem(ALERT_CONFIG_KEY, JSON.stringify(config));
+                alertConfig = alertLoadConfig();
+                alertChanged(true);
+                updateAlertRulesButton();
+            }
+            catch (e) {
+                alert("That doesn't look like a valid rules export: " + e.message);
+            }
+        };
+        details.append(textarea, apply);
+        root.appendChild(details);
+    }
+    renderAlertPreviews();
+}
+function updateAlertRulesButton() {
+    const button = document.getElementById("alert-rules-button");
+    const count = alertConfig.rules.filter(x => x.enabled).length;
+    button.textContent = (alertConfig.enabled ? "🔔" : "🔕") + " Alert rules" + (count ? " (" + count + ")" : "");
+}
+updateAlertRulesButton();
+document.getElementById("alert-rules-modal").addEventListener("show.bs.modal", async () => {
+    document.getElementById("alert-rules-body").textContent = "Loading...";
+    await dicts_promise;
+    await Promise.all([ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise]);
+    alertConfig = alertLoadConfig(); // pick up changes made in another tab
+    renderAlertSettings();
+});
+// Check every 30 seconds, so a schedule window opening fires alerts for events that are already running.
+Promise.all([dicts_promise, ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise]).then(() => {
+    const tick = () => {
+        evaluateAlertRules();
+        highlightAlertMatches();
+    };
+    setInterval(tick, 30_000);
+    setTimeout(tick, 5_000);
+});
+//# sourceMappingURL=live-alerts.js.map

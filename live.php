@@ -13,6 +13,9 @@
 		.completion-check { display: inline-block; width: 15px }
 		.card-block:not(:last-child) { margin-bottom: .5rem; }
 		[data-collapse-toggle], [data-collapse-toggle] > span { cursor:pointer }
+		tr.alert-match > * { --bs-table-bg-type: rgba(var(--bs-success-rgb), .25); }
+		tr.alert-match-closed > * { --bs-table-bg-type: rgba(var(--bs-warning-rgb), .12); }
+		.alert-match-marker { cursor: help; }
 		.card:has([data-collapse-toggle].engaged) {
 			& .card-header { border-bottom: none }
 			& > :not(.card-header) { display: none !important }
@@ -23,6 +26,24 @@
 	<?php require "components/navbar.php"; ?>
 	<div class="container-fluid pt-3">
 		<div id="update-prompt" class="alert alert-warning d-none" role="alert">We've made some changes to reduce server load. Please refresh the page.</div>
+		<div class="d-flex justify-content-end mb-2">
+			<button type="button" class="btn btn-sm btn-outline-secondary" id="alert-rules-button" data-bs-toggle="modal" data-bs-target="#alert-rules-modal">Alert rules</button>
+		</div>
+		<div class="card mb-3 d-none" id="alert-matches-card">
+			<h5 class="card-header"><span data-collapse-toggle="alert-matches"></span> Matching your alert rules <span id="alert-matches-count" class="text-secondary"></span></h5>
+			<div class="card-body overflow-auto" id="alert-matches-body">Loading...</div>
+		</div>
+		<div class="modal fade" id="alert-rules-modal" tabindex="-1" aria-labelledby="alert-rules-title" aria-hidden="true">
+			<div class="modal-dialog modal-xl modal-dialog-scrollable">
+				<div class="modal-content">
+					<div class="modal-header">
+						<h5 class="modal-title" id="alert-rules-title">Alert rules</h5>
+						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+					</div>
+					<div class="modal-body" id="alert-rules-body">Loading...</div>
+				</div>
+			</div>
+		</div>
 		<div class="row g-3 mb-xl-3">
 			<div class="col-xl-4">
 				<div class="row g-3">
@@ -377,5 +398,6 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="typestripped/live.js?lv1"></script>
+	<script src="typestripped/live-alerts.js?lv1"></script>
 </body>
 </html>
