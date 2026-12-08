@@ -1257,6 +1257,7 @@ async function updateInvasionsLocalised()
 	for (const invasion of window.invasions)
 	{
 		const tr = document.createElement("tr");
+		tr.setAttribute("data-alert-id", "invasion:" + invasion.id + ":" + invasion.ally);
 		{
 			const th = document.createElement("th");
 			if (last_id != invasion.id)
@@ -1311,6 +1312,7 @@ async function updateInvasionsLocalised()
 	document.getElementById("invasions-table").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
 	document.getElementById("invasions-table").innerHTML = "";
 	document.getElementById("invasions-table").appendChild(tbody);
+	refreshAlertHighlights();
 }
 
 function updateInvasions()

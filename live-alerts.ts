@@ -1,6 +1,6 @@
 import type { IChallenge, IFaction, IMissionType, IRegion, TFaction, TMissionType } from "warframe-public-export-plus";
 
-// Rule-based alerts for fissures, sorties & bounties.
+// Rule-based alerts for fissures, sorties, bounties & invasions.
 //
 // The user keeps a set of default settings plus any number of rules. A rule targets one kind of event and
 // can override the schedule and each filter of the defaults. An event raises an alert the first time it is
@@ -26,9 +26,10 @@ declare function toTitleCase(str: string): string;
 declare function sendNotification(text: string): void;
 declare function createExpiryBadge(expiry: number): HTMLSpanElement;
 declare function isOidMarkedAsCompleted(oid: string): boolean;
+declare function getItemNamePromise(uniqueName: string): Promise<string>;
 
-type TAlertKind = "fissure" | "sortie" | "bounty";
-type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "missionType" | "faction" | "modifier";
+type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion";
+type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "missionType" | "faction" | "modifier";
 
 interface IAlertWindow {
 	days:  boolean[]; // index 0 = Sunday
@@ -64,21 +65,25 @@ interface IAlertConfig {
 }
 
 interface IAlertEvent {
-	id:         string;
-	kind:       TAlertKind;
-	activation: number;
-	expiry:     number;
+	id:            string;
+	completionId?: string; // the id the page's completion toggle uses, if not the event id
+	kind:          TAlertKind;
+	activation:    number;
+	expiry:        number; // ALERT_NO_EXPIRY for events that end when completed (invasions)
 	label:      string;
 	attrs:      Partial<Record<TAlertField, string[]>>;
 }
 
 const ALERT_CONFIG_KEY = "live.alerts.config";
 const ALERT_SENT_KEY = "live.alerts.sent";
+const ALERT_NO_EXPIRY = Number.MAX_SAFE_INTEGER;
+const ALERT_SENT_MAX_AGE = 14 * 24 * 60 * 60 * 1000; // how long to remember alerts for events without an expiry
 
 const alertKindNames: Record<TAlertKind, string> = {
 	fissure: "Void Fissure",
 	sortie: "Sortie",
 	bounty: "Bounty",
+	invasion: "Invasion",
 };
 
 const alertFieldNames: Record<TAlertField, string> = {
@@ -87,6 +92,7 @@ const alertFieldNames: Record<TAlertField, string> = {
 	board: "Bounty board",
 	tier: "Bounty tier",
 	objective: "Bonus objective",
+	reward: "Reward",
 	missionType: "Mission type",
 	faction: "Faction",
 	modifier: "Sortie modifier",
@@ -96,9 +102,74 @@ const alertKindFields: Record<TAlertKind, TAlertField[]> = {
 	fissure: ["fissureVariant", "era", "missionType", "faction"],
 	sortie: ["missionType", "faction", "modifier"],
 	bounty: ["board", "tier", "objective", "missionType", "faction"],
+	invasion: ["reward", "missionType", "faction"],
 };
 
-const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "missionType", "faction", "modifier"];
+const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "missionType", "faction", "modifier"];
+
+// Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
+// "Karak Wraith" without listing every part. Each group names the item used for its label.
+const alertInvasionRewards: { group: string, nameFrom: string, suffix?: string }[] = [
+	{ group: "/Lotus/Types/Recipes/Components/OrokinCatalystBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/OrokinCatalystBlueprint" },
+	{ group: "/Lotus/Types/Recipes/Components/OrokinReactorBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/OrokinReactorBlueprint" },
+	{ group: "/Lotus/Types/Recipes/Components/UtilityUnlockerBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/UtilityUnlockerBlueprint" },
+	{ group: "/Lotus/Types/Recipes/Components/WeaponUtilityUnlockerBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/WeaponUtilityUnlockerBlueprint" },
+	{ group: "weapon:DeraVandal", nameFrom: "/Lotus/Weapons/ClanTech/Energy/DeraVandal", suffix: " (blueprint or part)" },
+	{ group: "weapon:KarakWraith", nameFrom: "/Lotus/Weapons/Grineer/LongGuns/GrineerM16Homage/KarakWraith", suffix: " (blueprint or part)" },
+	{ group: "weapon:LatronWraith", nameFrom: "/Lotus/Weapons/Tenno/LongGuns/WraithLatron/WraithLatron", suffix: " (blueprint or part)" },
+	{ group: "weapon:SnipetronVandal", nameFrom: "/Lotus/Weapons/Tenno/Rifle/VandalSniperRifle", suffix: " (blueprint or part)" },
+	{ group: "weapon:StrunWraith", nameFrom: "/Lotus/Weapons/Tenno/Shotgun/ShotgunVandal", suffix: " (blueprint or part)" },
+	{ group: "weapon:TwinVipersWraith", nameFrom: "/Lotus/Weapons/Grineer/Pistols/WraithTwinVipers/WraithTwinVipers", suffix: " (blueprint or part)" },
+	{ group: "weapon:GrineerCombatKnife", nameFrom: "/Lotus/Weapons/Grineer/Melee/GrineerCombatKnife/GrineerCombatKnife", suffix: " (blueprint)" },
+	{ group: "/Lotus/Types/Items/Research/EnergyComponent", nameFrom: "/Lotus/Types/Items/Research/EnergyComponent" },
+	{ group: "/Lotus/Types/Items/Research/ChemComponent", nameFrom: "/Lotus/Types/Items/Research/ChemComponent" },
+	{ group: "/Lotus/Types/Items/Research/BioComponent", nameFrom: "/Lotus/Types/Items/Research/BioComponent" },
+	{ group: "/Lotus/Types/Items/MiscItems/InfestedAladCoordinate", nameFrom: "/Lotus/Types/Items/MiscItems/InfestedAladCoordinate" },
+];
+
+function alertInvasionRewardGroup(itemType: string): string
+{
+	const match = itemType.match(/\/Recipes\/Weapons\/(?:WeaponParts\/)?([^/]+)$/);
+	if (match)
+	{
+		const weapon = alertInvasionRewards.find(x => x.group.startsWith("weapon:") && match[1].startsWith(x.group.substring(7)));
+		if (weapon)
+		{
+			return weapon.group;
+		}
+	}
+	return itemType;
+}
+
+// Item names come from per-item lookups, so they're loaded ahead of time and cached here.
+const alertItemNames: Record<string, string> = {};
+
+function alertLoadItemNames(uniqueNames: string[]): Promise<void>
+{
+	return Promise.all(uniqueNames.filter(x => !(x in alertItemNames)).map(x => getItemNamePromise(x).then(name =>
+	{
+		alertItemNames[x] = name;
+	}))).then(() => {});
+}
+
+function alertItemName(uniqueName: string): string
+{
+	return alertItemNames[uniqueName] ?? uniqueName.split("/").pop();
+}
+
+// Invasion mission types as the oracle reports them.
+const alertInvasionMissionTypes: Record<string, string> = {
+	Exterminate: "MT_EXTERMINATION",
+	Sabotage: "MT_SABOTAGE",
+	Capture: "MT_CAPTURE",
+	Territory: "MT_TERRITORY",
+	Survival: "MT_SURVIVAL",
+	MobileDefense: "MT_MOBILE_DEFENSE",
+	Defense: "MT_DEFENSE",
+	Spy: "MT_INTEL",
+	Rescue: "MT_RESCUE",
+	Assassination: "MT_ASSASSINATION",
+};
 
 // Enemy levels & rewards per bounty tier, as shown in the bounty table on live.php.
 const alertBountyTiers: Record<string, [string, string][]> = {
@@ -399,7 +470,46 @@ function alertCollectEvents(): IAlertEvent[]
 			});
 		}
 	}
+	const invasions = window.invasions;
+	if (invasions)
+	{
+		for (const invasion of invasions)
+		{
+			const node = ExportRegions[invasion.node];
+			const reward = invasion.allyPay[0];
+			if (!reward)
+			{
+				continue;
+			}
+			// Each side of an invasion is its own event, as each has its own reward. Infested invasions only have one
+			// side; otherwise the enemy is whoever is on the other side.
+			const other = invasions.find(x => x.id == invasion.id && x.ally != invasion.ally);
+			const enemy = other ? other.ally : "FC_INFESTATION";
+			const missionType = alertInvasionMissionTypes[invasion.missions[0]];
+			events.push({
+				id: "invasion:" + invasion.id + ":" + invasion.ally,
+				completionId: invasion.id,
+				kind: "invasion",
+				activation: 0, // the oracle only reports invasions that are still running
+				expiry: ALERT_NO_EXPIRY,
+				label: "Invasion: " + reward.ItemCount + "x " + alertItemName(reward.ItemType) + " - "
+					+ toTitleCase(dict[ExportMissionTypes[missionType as TMissionType]?.name] ?? invasion.missions[0])
+					+ " vs " + toTitleCase(dict[ExportFactions[enemy as TFaction]?.name] ?? enemy)
+					+ " @ " + (node ? alertNodeLocation(node) : invasion.node),
+				attrs: {
+					reward: [alertInvasionRewardGroup(reward.ItemType)],
+					missionType: missionType ? [missionType] : [],
+					faction: [enemy],
+				},
+			});
+		}
+	}
 	return events;
+}
+
+function alertIsCompleted(event: IAlertEvent): boolean
+{
+	return isOidMarkedAsCompleted(event.completionId ?? event.id);
 }
 
 function alertIsActive(event: IAlertEvent, now: number): boolean
@@ -440,7 +550,7 @@ function evaluateAlertRules(): void
 	const messages: string[] = [];
 	for (const event of alertCollectEvents())
 	{
-		if (sent[event.id] || !alertIsActive(event, now) || isOidMarkedAsCompleted(event.id))
+		if (sent[event.id] || !alertIsActive(event, now) || alertIsCompleted(event))
 		{
 			continue;
 		}
@@ -451,7 +561,7 @@ function evaluateAlertRules(): void
 		);
 		if (rules.length != 0)
 		{
-			sent[event.id] = event.expiry;
+			sent[event.id] = Math.min(event.expiry, now + ALERT_SENT_MAX_AGE);
 			messages.push(event.label + " [" + rules.map(x => x.name).join(", ") + "]");
 		}
 	}
@@ -511,8 +621,8 @@ function highlightAlertMatches(): void
 		elm.firstElementChild?.prepend(marker);
 	});
 	const green = activeEvents.filter(x => matches[x.id]);
-	renderAlertMatchesCard(green.filter(x => !isOidMarkedAsCompleted(x.id)).map(x => ({ event: x, match: matches[x.id] })),
-		green.filter(x => isOidMarkedAsCompleted(x.id)).length);
+	renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })),
+		green.filter(x => alertIsCompleted(x)).length);
 }
 
 function alertDescribeMatch(match: { open: string[], closed: string[] }): string
@@ -558,7 +668,10 @@ function renderAlertMatchesCard(open: { event: IAlertEvent, match: { open: strin
 			tr.appendChild(kind);
 			const td = alertEl("td");
 			td.append(event.label + " ");
-			td.appendChild(createExpiryBadge(event.expiry));
+			if (event.expiry != ALERT_NO_EXPIRY)
+			{
+				td.appendChild(createExpiryBadge(event.expiry));
+			}
 			tr.appendChild(td);
 			tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed].join(", ")));
 			tbody.appendChild(tr);
@@ -613,11 +726,30 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 		tier: Object.entries(alertBountyTiers).flatMap(([tag, tiers]) => tiers.map(([levels, reward], i) =>
 			[tag + ":" + i, (dict[alertBoards[tag].name] ?? tag) + " tier " + (i + 1) + " · level " + levels + " · " + reward] as [string, string])),
 		objective: objectives,
+		reward: alertRewardOptions(),
 		missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value] as [string, string]).sort(byLabel),
 	};
 	return alertOptionsCache;
+}
+
+// Known invasion rewards, plus any reward currently on offer that isn't in that list.
+function alertRewardOptions(): [string, string][]
+{
+	const options: [string, string][] = alertInvasionRewards.map(x => [x.group, alertItemName(x.nameFrom) + (x.suffix ?? "")]);
+	for (const invasion of window.invasions ?? [])
+	{
+		for (const reward of invasion.allyPay)
+		{
+			const group = alertInvasionRewardGroup(reward.ItemType);
+			if (!options.some(x => x[0] == group))
+			{
+				options.push([group, alertItemName(reward.ItemType)]);
+			}
+		}
+	}
+	return options;
 }
 
 function alertEl<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K]
@@ -1083,15 +1215,26 @@ document.getElementById("alert-rules-modal").addEventListener("show.bs.modal", a
 	document.getElementById("alert-rules-body").textContent = "Loading...";
 	await dicts_promise;
 	await Promise.all([ ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise ]);
+	await alertLoadRewardNames();
+	alertOptionsCache = undefined; // reward options depend on the invasions currently running
 	alertConfig = alertLoadConfig(); // pick up changes made in another tab
 	renderAlertSettings();
 });
 
+function alertLoadRewardNames(): Promise<void>
+{
+	return alertLoadItemNames([
+		...alertInvasionRewards.map(x => x.nameFrom),
+		...(window.invasions ?? []).flatMap(x => x.allyPay.map(y => y.ItemType)),
+	]).catch(e => console.error(e));
+}
+
 // Check every 30 seconds, so a schedule window opening fires alerts for events that are already running.
 Promise.all([ dicts_promise, ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise ]).then(() =>
 {
-	const tick = () =>
+	const tick = async () =>
 	{
+		await alertLoadRewardNames();
 		evaluateAlertRules();
 		highlightAlertMatches();
 	};

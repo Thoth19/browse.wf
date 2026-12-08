@@ -1,9 +1,12 @@
 const ALERT_CONFIG_KEY = "live.alerts.config";
 const ALERT_SENT_KEY = "live.alerts.sent";
+const ALERT_NO_EXPIRY = Number.MAX_SAFE_INTEGER;
+const ALERT_SENT_MAX_AGE = 14 * 24 * 60 * 60 * 1000; // how long to remember alerts for events without an expiry
 const alertKindNames = {
     fissure: "Void Fissure",
     sortie: "Sortie",
     bounty: "Bounty",
+    invasion: "Invasion",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -11,6 +14,7 @@ const alertFieldNames = {
     board: "Bounty board",
     tier: "Bounty tier",
     objective: "Bonus objective",
+    reward: "Reward",
     missionType: "Mission type",
     faction: "Faction",
     modifier: "Sortie modifier",
@@ -19,8 +23,61 @@ const alertKindFields = {
     fissure: ["fissureVariant", "era", "missionType", "faction"],
     sortie: ["missionType", "faction", "modifier"],
     bounty: ["board", "tier", "objective", "missionType", "faction"],
+    invasion: ["reward", "missionType", "faction"],
 };
-const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "missionType", "faction", "modifier"];
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "missionType", "faction", "modifier"];
+// Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
+// "Karak Wraith" without listing every part. Each group names the item used for its label.
+const alertInvasionRewards = [
+    { group: "/Lotus/Types/Recipes/Components/OrokinCatalystBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/OrokinCatalystBlueprint" },
+    { group: "/Lotus/Types/Recipes/Components/OrokinReactorBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/OrokinReactorBlueprint" },
+    { group: "/Lotus/Types/Recipes/Components/UtilityUnlockerBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/UtilityUnlockerBlueprint" },
+    { group: "/Lotus/Types/Recipes/Components/WeaponUtilityUnlockerBlueprint", nameFrom: "/Lotus/Types/Recipes/Components/WeaponUtilityUnlockerBlueprint" },
+    { group: "weapon:DeraVandal", nameFrom: "/Lotus/Weapons/ClanTech/Energy/DeraVandal", suffix: " (blueprint or part)" },
+    { group: "weapon:KarakWraith", nameFrom: "/Lotus/Weapons/Grineer/LongGuns/GrineerM16Homage/KarakWraith", suffix: " (blueprint or part)" },
+    { group: "weapon:LatronWraith", nameFrom: "/Lotus/Weapons/Tenno/LongGuns/WraithLatron/WraithLatron", suffix: " (blueprint or part)" },
+    { group: "weapon:SnipetronVandal", nameFrom: "/Lotus/Weapons/Tenno/Rifle/VandalSniperRifle", suffix: " (blueprint or part)" },
+    { group: "weapon:StrunWraith", nameFrom: "/Lotus/Weapons/Tenno/Shotgun/ShotgunVandal", suffix: " (blueprint or part)" },
+    { group: "weapon:TwinVipersWraith", nameFrom: "/Lotus/Weapons/Grineer/Pistols/WraithTwinVipers/WraithTwinVipers", suffix: " (blueprint or part)" },
+    { group: "weapon:GrineerCombatKnife", nameFrom: "/Lotus/Weapons/Grineer/Melee/GrineerCombatKnife/GrineerCombatKnife", suffix: " (blueprint)" },
+    { group: "/Lotus/Types/Items/Research/EnergyComponent", nameFrom: "/Lotus/Types/Items/Research/EnergyComponent" },
+    { group: "/Lotus/Types/Items/Research/ChemComponent", nameFrom: "/Lotus/Types/Items/Research/ChemComponent" },
+    { group: "/Lotus/Types/Items/Research/BioComponent", nameFrom: "/Lotus/Types/Items/Research/BioComponent" },
+    { group: "/Lotus/Types/Items/MiscItems/InfestedAladCoordinate", nameFrom: "/Lotus/Types/Items/MiscItems/InfestedAladCoordinate" },
+];
+function alertInvasionRewardGroup(itemType) {
+    const match = itemType.match(/\/Recipes\/Weapons\/(?:WeaponParts\/)?([^/]+)$/);
+    if (match) {
+        const weapon = alertInvasionRewards.find(x => x.group.startsWith("weapon:") && match[1].startsWith(x.group.substring(7)));
+        if (weapon) {
+            return weapon.group;
+        }
+    }
+    return itemType;
+}
+// Item names come from per-item lookups, so they're loaded ahead of time and cached here.
+const alertItemNames = {};
+function alertLoadItemNames(uniqueNames) {
+    return Promise.all(uniqueNames.filter(x => !(x in alertItemNames)).map(x => getItemNamePromise(x).then(name => {
+        alertItemNames[x] = name;
+    }))).then(() => { });
+}
+function alertItemName(uniqueName) {
+    return alertItemNames[uniqueName] ?? uniqueName.split("/").pop();
+}
+// Invasion mission types as the oracle reports them.
+const alertInvasionMissionTypes = {
+    Exterminate: "MT_EXTERMINATION",
+    Sabotage: "MT_SABOTAGE",
+    Capture: "MT_CAPTURE",
+    Territory: "MT_TERRITORY",
+    Survival: "MT_SURVIVAL",
+    MobileDefense: "MT_MOBILE_DEFENSE",
+    Defense: "MT_DEFENSE",
+    Spy: "MT_INTEL",
+    Rescue: "MT_RESCUE",
+    Assassination: "MT_ASSASSINATION",
+};
 // Enemy levels & rewards per bounty tier, as shown in the bounty table on live.php.
 const alertBountyTiers = {
     ZarimanSyndicate: [
@@ -259,7 +316,41 @@ function alertCollectEvents() {
             });
         }
     }
+    const invasions = window.invasions;
+    if (invasions) {
+        for (const invasion of invasions) {
+            const node = ExportRegions[invasion.node];
+            const reward = invasion.allyPay[0];
+            if (!reward) {
+                continue;
+            }
+            // Each side of an invasion is its own event, as each has its own reward. Infested invasions only have one
+            // side; otherwise the enemy is whoever is on the other side.
+            const other = invasions.find(x => x.id == invasion.id && x.ally != invasion.ally);
+            const enemy = other ? other.ally : "FC_INFESTATION";
+            const missionType = alertInvasionMissionTypes[invasion.missions[0]];
+            events.push({
+                id: "invasion:" + invasion.id + ":" + invasion.ally,
+                completionId: invasion.id,
+                kind: "invasion",
+                activation: 0, // the oracle only reports invasions that are still running
+                expiry: ALERT_NO_EXPIRY,
+                label: "Invasion: " + reward.ItemCount + "x " + alertItemName(reward.ItemType) + " - "
+                    + toTitleCase(dict[ExportMissionTypes[missionType]?.name] ?? invasion.missions[0])
+                    + " vs " + toTitleCase(dict[ExportFactions[enemy]?.name] ?? enemy)
+                    + " @ " + (node ? alertNodeLocation(node) : invasion.node),
+                attrs: {
+                    reward: [alertInvasionRewardGroup(reward.ItemType)],
+                    missionType: missionType ? [missionType] : [],
+                    faction: [enemy],
+                },
+            });
+        }
+    }
     return events;
+}
+function alertIsCompleted(event) {
+    return isOidMarkedAsCompleted(event.completionId ?? event.id);
 }
 function alertIsActive(event, now) {
     return now >= event.activation && now < event.expiry;
@@ -287,7 +378,7 @@ function evaluateAlertRules() {
     }
     const messages = [];
     for (const event of alertCollectEvents()) {
-        if (sent[event.id] || !alertIsActive(event, now) || isOidMarkedAsCompleted(event.id)) {
+        if (sent[event.id] || !alertIsActive(event, now) || alertIsCompleted(event)) {
             continue;
         }
         const rules = alertConfig.rules.filter(rule => rule.enabled
@@ -295,7 +386,7 @@ function evaluateAlertRules() {
             && alertIsInSchedule(alertEffectiveSchedule(rule), date)
             && alertRejectReason(rule, event) === undefined);
         if (rules.length != 0) {
-            sent[event.id] = event.expiry;
+            sent[event.id] = Math.min(event.expiry, now + ALERT_SENT_MAX_AGE);
             messages.push(event.label + " [" + rules.map(x => x.name).join(", ") + "]");
         }
     }
@@ -343,7 +434,7 @@ function highlightAlertMatches() {
         elm.firstElementChild?.prepend(marker);
     });
     const green = activeEvents.filter(x => matches[x.id]);
-    renderAlertMatchesCard(green.filter(x => !isOidMarkedAsCompleted(x.id)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => isOidMarkedAsCompleted(x.id)).length);
+    renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => alertIsCompleted(x)).length);
 }
 function alertDescribeMatch(match) {
     const lines = [];
@@ -379,7 +470,9 @@ function renderAlertMatchesCard(open, completedCount) {
             tr.appendChild(kind);
             const td = alertEl("td");
             td.append(event.label + " ");
-            td.appendChild(createExpiryBadge(event.expiry));
+            if (event.expiry != ALERT_NO_EXPIRY) {
+                td.appendChild(createExpiryBadge(event.expiry));
+            }
             tr.appendChild(td);
             tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed].join(", ")));
             tbody.appendChild(tr);
@@ -422,11 +515,25 @@ function alertGetOptions() {
         board: Object.entries(alertBoards).map(([tag, info]) => [tag, dict[info.name] ?? tag]),
         tier: Object.entries(alertBountyTiers).flatMap(([tag, tiers]) => tiers.map(([levels, reward], i) => [tag + ":" + i, (dict[alertBoards[tag].name] ?? tag) + " tier " + (i + 1) + " · level " + levels + " · " + reward])),
         objective: objectives,
+        reward: alertRewardOptions(),
         missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value]).sort(byLabel),
     };
     return alertOptionsCache;
+}
+// Known invasion rewards, plus any reward currently on offer that isn't in that list.
+function alertRewardOptions() {
+    const options = alertInvasionRewards.map(x => [x.group, alertItemName(x.nameFrom) + (x.suffix ?? "")]);
+    for (const invasion of window.invasions ?? []) {
+        for (const reward of invasion.allyPay) {
+            const group = alertInvasionRewardGroup(reward.ItemType);
+            if (!options.some(x => x[0] == group)) {
+                options.push([group, alertItemName(reward.ItemType)]);
+            }
+        }
+    }
+    return options;
 }
 function alertEl(tag, className, text) {
     const elm = document.createElement(tag);
@@ -804,12 +911,21 @@ document.getElementById("alert-rules-modal").addEventListener("show.bs.modal", a
     document.getElementById("alert-rules-body").textContent = "Loading...";
     await dicts_promise;
     await Promise.all([ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise]);
+    await alertLoadRewardNames();
+    alertOptionsCache = undefined; // reward options depend on the invasions currently running
     alertConfig = alertLoadConfig(); // pick up changes made in another tab
     renderAlertSettings();
 });
+function alertLoadRewardNames() {
+    return alertLoadItemNames([
+        ...alertInvasionRewards.map(x => x.nameFrom),
+        ...(window.invasions ?? []).flatMap(x => x.allyPay.map(y => y.ItemType)),
+    ]).catch(e => console.error(e));
+}
 // Check every 30 seconds, so a schedule window opening fires alerts for events that are already running.
 Promise.all([dicts_promise, ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise]).then(() => {
-    const tick = () => {
+    const tick = async () => {
+        await alertLoadRewardNames();
         evaluateAlertRules();
         highlightAlertMatches();
     };
