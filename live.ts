@@ -470,15 +470,26 @@ async function updateIncursionsLocalised()
 	{
 		const node = ExportRegions[window.incursions_today[i]];
 		elms[i].innerHTML = "";
+		elms[i].setAttribute("data-alert-id", "incursion:" + window.incursions_expiry + ":" + i);
 		const b = document.createElement("b");
-		b.textContent = toTitleCase(dict[node.missionName]);
+		const missionName = document.createElement("span");
+		missionName.textContent = toTitleCase(dict[node.missionName]);
+		missionName.setAttribute("data-alert-field", "missionType");
+		missionName.setAttribute("data-alert-value", node.missionType);
+		b.appendChild(missionName);
 		if (node.systemIndex != 21)
 		{
-			b.textContent += " - " + toTitleCase(dict[ExportFactions[node.faction].name]);
+			b.append(" - ");
+			const factionName = document.createElement("span");
+			factionName.textContent = toTitleCase(dict[ExportFactions[node.faction].name]);
+			factionName.setAttribute("data-alert-field", "faction");
+			factionName.setAttribute("data-alert-value", node.faction);
+			b.appendChild(factionName);
 		}
 		elms[i].appendChild(b);
 		elms[i].innerHTML += " (" + (100 + node.minEnemyLevel) + "-" + (100 + node.maxEnemyLevel) + ")" + " @ " + dict[node.name] + ", " + dict[node.systemName];
 	}
+	refreshAlertHighlights();
 }
 
 function updateIncursions()
@@ -779,9 +790,13 @@ async function updateSorties()
 		tr.setAttribute("data-alert-id", sortie._id.$oid);
 		const th = document.createElement("th");
 		th.textContent = toTitleCase(dict[ExportMissionTypes[variant.missionType].name]);
+		th.setAttribute("data-alert-field", "missionType");
+		th.setAttribute("data-alert-value", variant.missionType);
 		tr.appendChild(th);
 		const td = document.createElement("td");
 		td.textContent = sortieModifiers[variant.modifierType];
+		td.setAttribute("data-alert-field", "modifier");
+		td.setAttribute("data-alert-value", variant.modifierType);
 		tr.appendChild(td);
 		tbody.appendChild(tr);
 	}

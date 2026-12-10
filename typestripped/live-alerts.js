@@ -7,6 +7,7 @@ const alertKindNames = {
     sortie: "Sortie",
     bounty: "Bounty",
     invasion: "Invasion",
+    incursion: "Steel Path Incursion",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -24,6 +25,7 @@ const alertKindFields = {
     sortie: ["missionType", "faction", "modifier"],
     bounty: ["board", "tier", "objective", "missionType", "faction"],
     invasion: ["reward", "missionType", "faction"],
+    incursion: ["missionType", "faction"],
 };
 const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "missionType", "faction", "modifier"];
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
@@ -191,21 +193,29 @@ function alertEffectiveField(rule, field) {
 }
 // Returns why the event was rejected, or undefined if it passes all filters. Events with several values for a
 // field (e.g. the 3 missions of a sortie) are rejected if any value is denied and pass if any value is allowed.
-function alertRejectReason(rule, event) {
+function alertRejectDetail(rule, event) {
     for (const field of alertKindFields[rule.kind]) {
         const values = event.attrs[field];
         if (!values) {
             continue;
         }
         const config = alertEffectiveField(rule, field);
-        if (config.deny.some(x => values.includes(x))) {
-            return alertFieldNames[field] + " is denied";
+        const denied = values.filter(x => config.deny.includes(x));
+        if (denied.length != 0) {
+            return { field, values: denied, text: alertFieldNames[field] + " is denied: " + alertValueNames(field, denied) };
         }
         if (config.allow.length != 0 && !config.allow.some(x => values.includes(x))) {
-            return alertFieldNames[field] + " is not allowed";
+            return { field, values, text: alertFieldNames[field] + " is not allowed: " + alertValueNames(field, values) };
         }
     }
     return undefined;
+}
+function alertRejectReason(rule, event) {
+    return alertRejectDetail(rule, event)?.text;
+}
+function alertValueNames(field, values) {
+    const options = alertGetOptions()[field];
+    return [...new Set(values)].map(x => options.find(o => o[0] == x)?.[1] ?? x).join(", ");
 }
 // ---- Events ----
 function alertNormaliseChallenge(uniqueName) {
@@ -347,6 +357,27 @@ function alertCollectEvents() {
             });
         }
     }
+    const incursions = window.incursions_today;
+    if (incursions) {
+        incursions.forEach((nodeName, i) => {
+            const node = ExportRegions[nodeName];
+            if (!node) {
+                return;
+            }
+            events.push({
+                id: "incursion:" + window.incursions_expiry + ":" + i,
+                kind: "incursion",
+                activation: window.incursions_expiry - 86400000,
+                expiry: window.incursions_expiry,
+                label: "Steel Path Incursion: " + toTitleCase(dict[node.missionName]) + " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "")
+                    + " @ " + alertNodeLocation(node),
+                attrs: {
+                    missionType: [node.missionType],
+                    faction: [node.faction],
+                },
+            });
+        });
+    }
     return events;
 }
 function alertIsCompleted(event) {
@@ -409,22 +440,45 @@ function highlightAlertMatches() {
     const now = Date.now();
     const date = new Date(now);
     const matches = {};
+    // For events no rule matches: why each rule of that kind turned it down
+    const rejects = {};
     const activeEvents = alertCollectEvents();
     for (const event of activeEvents) {
         if (!alertIsActive(event, now)) {
             continue;
         }
+        const eventRejects = [];
         for (const rule of alertConfig.rules) {
-            if (rule.enabled && rule.kind == event.kind && alertRejectReason(rule, event) === undefined) {
+            if (!rule.enabled || rule.kind != event.kind) {
+                continue;
+            }
+            const reject = alertRejectDetail(rule, event);
+            if (reject === undefined) {
                 matches[event.id] ??= { open: [], closed: [] };
                 matches[event.id][alertIsInSchedule(alertEffectiveSchedule(rule), date) ? "open" : "closed"].push(rule.name);
             }
+            else {
+                eventRejects.push({ rule, reject });
+            }
+        }
+        if (!matches[event.id] && eventRejects.length) {
+            rejects[event.id] = eventRejects;
         }
     }
+    const rejectMarked = new Set();
     document.querySelectorAll("[data-alert-id]").forEach(elm => {
+        const id = elm.getAttribute("data-alert-id");
         elm.classList.remove("alert-match");
         elm.querySelector(".alert-match-marker")?.remove();
-        const match = matches[elm.getAttribute("data-alert-id")];
+        elm.querySelectorAll(".alert-reject").forEach(x => {
+            x.classList.remove("alert-reject");
+            x.removeAttribute("title");
+        });
+        if (rejects[id]) {
+            alertMarkRejects(elm, rejects[id], !rejectMarked.has(id));
+            rejectMarked.add(id);
+        }
+        const match = matches[id];
         if (!match) {
             return;
         }
@@ -435,6 +489,28 @@ function highlightAlertMatches() {
     });
     const green = activeEvents.filter(x => matches[x.id]);
     renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => alertIsCompleted(x)).length);
+}
+// Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions):
+// the values that kept the event out of the green section turn red, and the first row of the event gets a
+// marker explaining every rule's reason.
+function alertMarkRejects(elm, rejects, withMarker) {
+    const parts = elm.querySelectorAll("[data-alert-field]");
+    if (parts.length == 0) {
+        return;
+    }
+    parts.forEach(part => {
+        const reasons = rejects.filter(x => x.reject.field == part.getAttribute("data-alert-field")
+            && x.reject.values.includes(part.getAttribute("data-alert-value")));
+        if (reasons.length) {
+            part.classList.add("alert-reject");
+            part.title = reasons.map(x => x.rule.name + ": " + x.reject.text).join("\n");
+        }
+    });
+    if (withMarker) {
+        const marker = alertEl("span", "alert-match-marker", "🚫 ");
+        marker.title = "No alert rule matches:\n" + rejects.map(x => x.rule.name + ": " + x.reject.text).join("\n");
+        elm.firstElementChild?.prepend(marker);
+    }
 }
 function alertDescribeMatch(match) {
     const lines = [];
