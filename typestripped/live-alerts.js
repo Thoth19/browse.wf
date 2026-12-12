@@ -510,7 +510,7 @@ function highlightAlertMatches() {
         elm.firstElementChild?.prepend(marker);
     });
     const green = activeEvents.filter(x => matches[x.id]);
-    renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => alertIsCompleted(x)).length);
+    renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => alertIsCompleted(x)));
 }
 // Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions, the Circuit):
 // the values that kept the event out of the green section turn red, and the first row of the event gets a
@@ -546,7 +546,8 @@ function alertDescribeMatch(match) {
 }
 // The summary card at the top of the page: everything currently highlighted green and not marked as completed,
 // soonest to expire first.
-function renderAlertMatchesCard(open, completedCount) {
+let alertCompletedListOpen = false;
+function renderAlertMatchesCard(open, completed) {
     const card = document.getElementById("alert-matches-card");
     if (!card) {
         return;
@@ -554,6 +555,8 @@ function renderAlertMatchesCard(open, completedCount) {
     card.classList.toggle("d-none", !alertConfig.rules.some(x => x.enabled));
     document.getElementById("alert-matches-count").textContent = open.length ? "(" + open.length + ")" : "";
     const body = document.getElementById("alert-matches-body");
+    // The checkboxes carry Bootstrap tooltips, which would stay on screen if their element went away under the mouse
+    body.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x)?.dispose());
     body.innerHTML = "";
     if (open.length == 0) {
         body.appendChild(alertEl("span", "text-secondary", "Nothing matches your alert rules right now."));
@@ -570,7 +573,9 @@ function renderAlertMatchesCard(open, completedCount) {
             td.append(event.label + " ");
             if (event.expiry != ALERT_NO_EXPIRY) {
                 td.appendChild(createExpiryBadge(event.expiry));
+                td.append(" ");
             }
+            td.appendChild(createCompletionToggle(event.completionId ?? event.id));
             tr.appendChild(td);
             tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed].join(", ")));
             tbody.appendChild(tr);
@@ -578,8 +583,18 @@ function renderAlertMatchesCard(open, completedCount) {
         table.appendChild(tbody);
         body.appendChild(table);
     }
-    if (completedCount) {
-        body.appendChild(alertEl("div", "small text-secondary mt-1", "✓ " + completedCount + " more marked as completed."));
+    if (completed.length) {
+        // Listed so they can be unmarked here too: fissures, bounties and incursions have no checkbox elsewhere
+        const details = alertEl("details", "small text-secondary mt-1");
+        details.open = alertCompletedListOpen;
+        details.addEventListener("toggle", () => alertCompletedListOpen = details.open);
+        details.appendChild(alertEl("summary", undefined, "✓ " + completed.length + " more marked as completed"));
+        for (const event of completed.sort((a, b) => a.expiry - b.expiry)) {
+            const div = alertEl("div", undefined, alertKindNames[event.kind] + ": " + event.label + " ");
+            div.appendChild(createCompletionToggle(event.completionId ?? event.id));
+            details.appendChild(div);
+        }
+        body.appendChild(details);
     }
     if (open.some(x => !x.match.open.length)) {
         body.appendChild(alertEl("div", "small text-secondary mt-1", "🔕 = outside your schedule, so no notification right now."));

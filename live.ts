@@ -1262,6 +1262,14 @@ function toggleOidCompletion(oid: string): void
 		arr.push(oid);
 	}
 	localStorage.setItem("oids_completed", JSON.stringify(arr));
+	// The same thing can have a checkbox in more than one place, e.g. in its own card and in the alert summary
+	document.querySelectorAll<HTMLAnchorElement>(".completion-check").forEach(a =>
+	{
+		if (a.getAttribute("data-oid") == oid)
+		{
+			updateCompletionToggle(a);
+		}
+	});
 	refreshAlertHighlights();
 }
 
@@ -1275,15 +1283,22 @@ function createCompletionToggle(oid: string): HTMLAnchorElement
 
 	const a = document.createElement("a");
 	a.className = "completion-check";
+	a.setAttribute("data-oid", oid);
+	a.setAttribute("data-what", what);
 	a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-	const tooltip = addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
+	addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
 	a.onclick = function()
 	{
 		toggleOidCompletion(oid);
-		a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-		tooltip.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what });
 	};
 	return a;
+}
+
+function updateCompletionToggle(a: HTMLAnchorElement): void
+{
+	const oid = a.getAttribute("data-oid");
+	a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
+	window.bootstrap.Tooltip.getInstance(a)?.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + a.getAttribute("data-what") });
 }
 
 async function updateInvasionsLocalised()
