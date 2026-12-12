@@ -22,14 +22,17 @@ declare const ExportMissionTypes_promise: Promise<any>;
 declare const ExportFactions_promise: Promise<any>;
 declare const sortieModifiers: Record<string, string>;
 declare const fissureTiers: Record<string, string>;
+declare const frameChoices: string[][];
+declare const weaponChoices: string[][];
+declare const CIRCUIT_EPOCH: number;
 declare function toTitleCase(str: string): string;
 declare function sendNotification(text: string): void;
 declare function createExpiryBadge(expiry: number): HTMLSpanElement;
 declare function isOidMarkedAsCompleted(oid: string): boolean;
 declare function getItemNamePromise(uniqueName: string): Promise<string>;
 
-type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion" | "incursion";
-type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "missionType" | "faction" | "modifier";
+type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion" | "incursion" | "circuit";
+type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "circuitReward" | "missionType" | "faction" | "modifier";
 
 interface IAlertWindow {
 	days:  boolean[]; // index 0 = Sunday
@@ -85,6 +88,7 @@ const alertKindNames: Record<TAlertKind, string> = {
 	bounty: "Bounty",
 	invasion: "Invasion",
 	incursion: "Steel Path Incursion",
+	circuit: "Circuit",
 };
 
 const alertFieldNames: Record<TAlertField, string> = {
@@ -94,6 +98,7 @@ const alertFieldNames: Record<TAlertField, string> = {
 	tier: "Bounty tier",
 	objective: "Bonus objective",
 	reward: "Reward",
+	circuitReward: "Circuit reward",
 	missionType: "Mission type",
 	faction: "Faction",
 	modifier: "Sortie modifier",
@@ -105,9 +110,10 @@ const alertKindFields: Record<TAlertKind, TAlertField[]> = {
 	bounty: ["board", "tier", "objective", "missionType", "faction"],
 	invasion: ["reward", "missionType", "faction"],
 	incursion: ["missionType", "faction"],
+	circuit: ["circuitReward"],
 };
 
-const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "missionType", "faction", "modifier"];
+const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "missionType", "faction", "modifier"];
 
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
@@ -548,6 +554,27 @@ function alertCollectEvents(): IAlertEvent[]
 			});
 		});
 	}
+	// The Circuit's weekly choices: Warframes in normal mode, Incarnon Genesis adapters in Steel Path. Each mode is one
+	// event; a rule matches if any of its choices is allowed.
+	if ((window as any).dict && typeof frameChoices != "undefined")
+	{
+		const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+		const weekStart = CIRCUIT_EPOCH + week * 604800000;
+		for (const [mode, name, choices] of [["normal", "Normal", frameChoices], ["hard", "Steel Path", weaponChoices]] as [string, string, string[][]][])
+		{
+			const rewards = choices[week % choices.length];
+			events.push({
+				id: "circuit-" + mode + "-" + week,
+				kind: "circuit",
+				activation: weekStart,
+				expiry: weekStart + 604800000,
+				label: "The Circuit (" + name + "): " + rewards.map(x => dict[x] ?? x).join(" · "),
+				attrs: {
+					circuitReward: rewards,
+				},
+			});
+		}
+	}
 	return events;
 }
 
@@ -697,7 +724,7 @@ function highlightAlertMatches(): void
 		green.filter(x => alertIsCompleted(x)).length);
 }
 
-// Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions):
+// Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions, the Circuit):
 // the values that kept the event out of the green section turn red, and the first row of the event gets a
 // marker explaining every rule's reason.
 function alertMarkRejects(elm: HTMLElement, rejects: { rule: IAlertRule, reject: IAlertReject }[], withMarker: boolean): void
@@ -827,6 +854,10 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 			[tag + ":" + i, (dict[alertBoards[tag].name] ?? tag) + " tier " + (i + 1) + " · level " + levels + " · " + reward] as [string, string])),
 		objective: objectives,
 		reward: alertRewardOptions(),
+		circuitReward: [
+			...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
+			...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
+		],
 		missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value] as [string, string]).sort(byLabel),

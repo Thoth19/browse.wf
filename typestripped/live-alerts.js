@@ -8,6 +8,7 @@ const alertKindNames = {
     bounty: "Bounty",
     invasion: "Invasion",
     incursion: "Steel Path Incursion",
+    circuit: "Circuit",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -16,6 +17,7 @@ const alertFieldNames = {
     tier: "Bounty tier",
     objective: "Bonus objective",
     reward: "Reward",
+    circuitReward: "Circuit reward",
     missionType: "Mission type",
     faction: "Faction",
     modifier: "Sortie modifier",
@@ -26,8 +28,9 @@ const alertKindFields = {
     bounty: ["board", "tier", "objective", "missionType", "faction"],
     invasion: ["reward", "missionType", "faction"],
     incursion: ["missionType", "faction"],
+    circuit: ["circuitReward"],
 };
-const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "missionType", "faction", "modifier"];
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "missionType", "faction", "modifier"];
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
 const alertInvasionRewards = [
@@ -378,6 +381,25 @@ function alertCollectEvents() {
             });
         });
     }
+    // The Circuit's weekly choices: Warframes in normal mode, Incarnon Genesis adapters in Steel Path. Each mode is one
+    // event; a rule matches if any of its choices is allowed.
+    if (window.dict && typeof frameChoices != "undefined") {
+        const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+        const weekStart = CIRCUIT_EPOCH + week * 604800000;
+        for (const [mode, name, choices] of [["normal", "Normal", frameChoices], ["hard", "Steel Path", weaponChoices]]) {
+            const rewards = choices[week % choices.length];
+            events.push({
+                id: "circuit-" + mode + "-" + week,
+                kind: "circuit",
+                activation: weekStart,
+                expiry: weekStart + 604800000,
+                label: "The Circuit (" + name + "): " + rewards.map(x => dict[x] ?? x).join(" · "),
+                attrs: {
+                    circuitReward: rewards,
+                },
+            });
+        }
+    }
     return events;
 }
 function alertIsCompleted(event) {
@@ -490,7 +512,7 @@ function highlightAlertMatches() {
     const green = activeEvents.filter(x => matches[x.id]);
     renderAlertMatchesCard(green.filter(x => !alertIsCompleted(x)).map(x => ({ event: x, match: matches[x.id] })), green.filter(x => alertIsCompleted(x)).length);
 }
-// Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions):
+// Only on parts of the page tagged with data-alert-field / data-alert-value (sorties, Steel Path incursions, the Circuit):
 // the values that kept the event out of the green section turn red, and the first row of the event gets a
 // marker explaining every rule's reason.
 function alertMarkRejects(elm, rejects, withMarker) {
@@ -592,6 +614,10 @@ function alertGetOptions() {
         tier: Object.entries(alertBountyTiers).flatMap(([tag, tiers]) => tiers.map(([levels, reward], i) => [tag + ":" + i, (dict[alertBoards[tag].name] ?? tag) + " tier " + (i + 1) + " · level " + levels + " · " + reward])),
         objective: objectives,
         reward: alertRewardOptions(),
+        circuitReward: [
+            ...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)]).sort(byLabel),
+            ...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)]).sort(byLabel),
+        ],
         missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value]).sort(byLabel),

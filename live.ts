@@ -1114,19 +1114,41 @@ const weaponChoices = [
 	["/Lotus/Language/Items/RifleName", "/Lotus/Language/Items/PistolName", "/Lotus/Language/Items/LongSwordName", "/Lotus/Language/Items/HuntingBowName", "/Lotus/Language/Items/KunaiName"]
 ];
 
+const CIRCUIT_EPOCH = 1734307200 * 1000;
+
 function updateCircuitLocalised()
 {
-	const EPOCH = 1734307200 * 1000;
-	const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-	document.getElementById("circuit-frames").textContent = [...frameChoices[week % frameChoices.length]].map(x => dict[x]).join(" · ") + " ";
-	document.getElementById("circuit-weapons").textContent = [...weaponChoices[week % weaponChoices.length]].map(x => dict[x]).join(" · ") + " ";
+	const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+	setCircuitChoices("circuit-frames", "circuit-normal-" + week, frameChoices[week % frameChoices.length]);
+	setCircuitChoices("circuit-weapons", "circuit-hard-" + week, weaponChoices[week % weaponChoices.length]);
+	refreshAlertHighlights();
+}
+
+// Each choice is tagged so live-alerts.ts can highlight the rewards that keep the week out of your alert rules.
+function setCircuitChoices(id: string, alertId: string, choices: string[]): void
+{
+	const elm = document.getElementById(id);
+	elm.parentElement.setAttribute("data-alert-id", alertId);
+	elm.innerHTML = "";
+	choices.forEach((choice, i) =>
+	{
+		if (i != 0)
+		{
+			elm.append(" · ");
+		}
+		const span = document.createElement("span");
+		span.textContent = dict[choice];
+		span.setAttribute("data-alert-field", "circuitReward");
+		span.setAttribute("data-alert-value", choice);
+		elm.appendChild(span);
+	});
+	elm.append(" ");
 }
 
 function updateCircuit()
 {
-	const EPOCH = 1734307200 * 1000;
-	const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-	const weekStart = EPOCH + week * 604800000;
+	const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+	const weekStart = CIRCUIT_EPOCH + week * 604800000;
 	const weekEnd = weekStart + 604800000;
 	setDatum("circuit-header", "Weekly Missions", weekEnd);
 	updateCircuitLocalised();

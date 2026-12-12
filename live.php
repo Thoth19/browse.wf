@@ -14,7 +14,7 @@
 		.card-block:not(:last-child) { margin-bottom: .5rem; }
 		[data-collapse-toggle], [data-collapse-toggle] > span { cursor:pointer }
 		tr.alert-match > * { --bs-table-bg-type: rgba(var(--bs-success-rgb), .25); }
-		span.alert-match { background: rgba(var(--bs-success-rgb), .25); }
+		span.alert-match, p.alert-match { background: rgba(var(--bs-success-rgb), .25); }
 		.alert-reject { color: var(--bs-danger) !important; cursor: help; }
 		.alert-match-marker { cursor: help; }
 		.card:has([data-collapse-toggle].engaged) {
@@ -398,7 +398,7 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv2"></script>
-	<script src="typestripped/live-alerts.js?lv4"></script>
+	<script src="typestripped/live.js?lv3"></script>
+	<script src="typestripped/live-alerts.js?lv5"></script>
 </body>
 </html>
