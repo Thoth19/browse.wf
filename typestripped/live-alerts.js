@@ -19,18 +19,19 @@ const alertFieldNames = {
     reward: "Reward",
     circuitReward: "Circuit reward",
     missionType: "Mission type",
+    node: "Node",
     faction: "Faction",
     modifier: "Sortie modifier",
 };
 const alertKindFields = {
-    fissure: ["fissureVariant", "era", "missionType", "faction"],
-    sortie: ["missionType", "faction", "modifier"],
-    bounty: ["board", "tier", "objective", "missionType", "faction"],
-    invasion: ["reward", "missionType", "faction"],
-    incursion: ["missionType", "faction"],
+    fissure: ["fissureVariant", "era", "missionType", "node", "faction"],
+    sortie: ["missionType", "node", "faction", "modifier"],
+    bounty: ["board", "tier", "objective", "missionType", "node", "faction"],
+    invasion: ["reward", "missionType", "node", "faction"],
+    incursion: ["missionType", "node", "faction"],
     circuit: ["circuitReward"],
 };
-const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "missionType", "faction", "modifier"];
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "missionType", "node", "faction", "modifier"];
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
 const alertInvasionRewards = [
@@ -261,6 +262,7 @@ function alertCollectEvents() {
                     fissureVariant: [variant],
                     era: [fissure.Modifier],
                     missionType: [node.missionType],
+                    node: [fissure.Node],
                     faction: [node.faction],
                 },
             });
@@ -280,6 +282,7 @@ function alertCollectEvents() {
                     fissureVariant: ["storm"],
                     era: [storm.ActiveMissionTier],
                     missionType: [node.missionType],
+                    node: [storm.Node],
                     faction: [node.faction],
                 },
             });
@@ -294,6 +297,7 @@ function alertCollectEvents() {
                 label: "Sortie: " + sortie.Variants.map(x => toTitleCase(dict[ExportMissionTypes[x.missionType]?.name] ?? x.missionType) + " (" + (sortieModifiers[x.modifierType] ?? x.modifierType) + ")").join(", "),
                 attrs: {
                     missionType: sortie.Variants.map(x => x.missionType),
+                    node: sortie.Variants.map(x => x.node),
                     faction: nodes.map(x => x.faction),
                     modifier: sortie.Variants.map(x => x.modifierType),
                 },
@@ -323,6 +327,7 @@ function alertCollectEvents() {
                         tier: [board + ":" + i],
                         objective: [alertNormaliseChallenge(bounty.challenge)],
                         missionType: node ? [node.missionType] : [],
+                        node: [bounty.node],
                         faction: faction ? [faction] : [],
                     },
                 });
@@ -355,6 +360,7 @@ function alertCollectEvents() {
                 attrs: {
                     reward: [alertInvasionRewardGroup(reward.ItemType)],
                     missionType: missionType ? [missionType] : [],
+                    node: [invasion.node],
                     faction: [enemy],
                 },
             });
@@ -376,6 +382,7 @@ function alertCollectEvents() {
                     + " @ " + alertNodeLocation(node),
                 attrs: {
                     missionType: [node.missionType],
+                    node: [nodeName],
                     faction: [node.faction],
                 },
             });
@@ -521,8 +528,8 @@ function alertMarkRejects(elm, rejects, withMarker) {
         return;
     }
     parts.forEach(part => {
-        const reasons = rejects.filter(x => x.reject.field == part.getAttribute("data-alert-field")
-            && x.reject.values.includes(part.getAttribute("data-alert-value")));
+        const reasons = rejects.filter(x => (x.reject.field == part.getAttribute("data-alert-field") && x.reject.values.includes(part.getAttribute("data-alert-value")))
+            || (x.reject.field == "node" && x.reject.values.includes(part.getAttribute("data-alert-node"))));
         if (reasons.length) {
             part.classList.add("alert-reject");
             part.title = reasons.map(x => x.rule.name + ": " + x.reject.text).join("\n");
@@ -634,6 +641,7 @@ function alertGetOptions() {
             ...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)]).sort(byLabel),
         ],
         missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
+        node: Object.entries(ExportRegions).map(([key, node]) => [key, alertNodeLocation(node) + " (" + toTitleCase(dict[node.missionName] ?? node.missionType) + ")"]).sort(byLabel),
         faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value]).sort(byLabel),
     };
@@ -672,6 +680,7 @@ function alertChanged(rerender) {
         renderAlertPreviews();
     }
 }
+let alertDatalistCount = 0;
 function alertRenderValueList(field, values, variant, placeholder) {
     const options = alertGetOptions()[field];
     const labelOf = (value) => options.find(x => x[0] == value)?.[1] ?? value;
@@ -687,6 +696,30 @@ function alertRenderValueList(field, values, variant, placeholder) {
         };
         chip.appendChild(remove);
         container.appendChild(chip);
+    }
+    if (options.length > 100) {
+        // Too many to scroll through (nodes): type to search instead
+        const input = alertEl("input", "form-control form-control-sm w-auto");
+        input.placeholder = placeholder + " (type to search)";
+        const list = alertEl("datalist");
+        list.id = "alert-options-" + (++alertDatalistCount);
+        input.setAttribute("list", list.id);
+        for (const [value, label] of options) {
+            if (!values.includes(value)) {
+                const option = alertEl("option");
+                option.value = label;
+                list.appendChild(option);
+            }
+        }
+        input.onchange = () => {
+            const option = options.find(x => x[1] == input.value);
+            if (option) {
+                values.push(option[0]);
+                alertChanged(true);
+            }
+        };
+        container.append(input, list);
+        return container;
     }
     const select = alertEl("select", "form-select form-select-sm w-auto");
     select.appendChild(alertEl("option", undefined, placeholder));

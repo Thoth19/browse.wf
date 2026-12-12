@@ -219,6 +219,7 @@ async function updateIncursionsLocalised() {
         missionName.textContent = toTitleCase(dict[node.missionName]);
         missionName.setAttribute("data-alert-field", "missionType");
         missionName.setAttribute("data-alert-value", node.missionType);
+        missionName.setAttribute("data-alert-node", window.incursions_today[i]);
         b.appendChild(missionName);
         if (node.systemIndex != 21) {
             b.append(" - ");
@@ -467,6 +468,7 @@ async function updateSorties() {
         th.textContent = toTitleCase(dict[ExportMissionTypes[variant.missionType].name]);
         th.setAttribute("data-alert-field", "missionType");
         th.setAttribute("data-alert-value", variant.missionType);
+        th.setAttribute("data-alert-node", variant.node);
         tr.appendChild(th);
         const td = document.createElement("td");
         td.textContent = sortieModifiers[variant.modifierType];
