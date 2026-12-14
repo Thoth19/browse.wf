@@ -392,6 +392,11 @@ function alertChallengeText(challenge: IChallenge, withCount: boolean): string
 	return text.split("|COUNT|").join(withCount ? challenge.requiredCount.toString() : "#").replace(/\|[A-Z_]+\|/g, "").trim();
 }
 
+function alertMissionTypeName(missionType: string): string
+{
+	return toTitleCase(dict[ExportMissionTypes[missionType as TMissionType]?.name] ?? missionType.replace(/^MT_/, "").split("_").join(" "));
+}
+
 function alertNodeLocation(node: IRegion): string
 {
 	return dict[node.name] + ", " + dict[node.systemName];
@@ -405,26 +410,26 @@ function alertCollectEvents(): IAlertEvent[]
 	{
 		for (const fissure of worldState.ActiveMissions ?? [])
 		{
+			// A node newer than the export data (e.g. Tau, until it's added) still gets an event, from what the world
+			// state says: its mission type, which the game may show under another name, and no faction.
 			const node = ExportRegions[fissure.Node];
-			if (!node)
-			{
-				continue;
-			}
 			const variant = fissure.Hard ? "hard" : "normal";
 			events.push({
 				id: fissure._id.$oid,
 				kind: "fissure",
 				activation: parseInt(fissure.Activation.$date.$numberLong),
 				expiry: parseInt(fissure.Expiry.$date.$numberLong),
-				label: (fissureTiers[fissure.Modifier] ?? fissure.Modifier) + " " + toTitleCase(dict[node.missionName])
-					+ (fissure.Hard ? " (Steel Path)" : "") + " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "")
-					+ " @ " + alertNodeLocation(node),
+				label: (fissureTiers[fissure.Modifier] ?? fissure.Modifier) + " "
+					+ (node ? toTitleCase(dict[node.missionName]) : alertMissionTypeName(fissure.MissionType))
+					+ (fissure.Hard ? " (Steel Path)" : "")
+					+ (node ? " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "") : "")
+					+ " @ " + (node ? alertNodeLocation(node) : fissure.Node),
 				attrs: {
 					fissureVariant: [variant],
 					era: [fissure.Modifier],
-					missionType: [node.missionType],
+					missionType: [node?.missionType ?? fissure.MissionType],
 					node: [fissure.Node],
-					faction: [node.faction],
+					faction: node ? [node.faction] : [], // unknown: passes deny lists, fails allow lists
 				},
 			});
 		}
@@ -883,8 +888,18 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 			...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 			...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 		],
-		missionType: Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
-		node: Object.entries(ExportRegions).map(([key, node]) => [key, alertNodeLocation(node) + " (" + toTitleCase(dict[node.missionName] ?? node.missionType) + ")"] as [string, string]).sort(byLabel),
+		missionType: [
+			...Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]),
+			// Mission types of fissures up right now that the export data doesn't have yet
+			...[...new Set((window.worldState?.ActiveMissions ?? []).map(x => x.MissionType).filter(x => x && !ExportMissionTypes[x as TMissionType]))]
+				.map(x => [x, alertMissionTypeName(x)] as [string, string]),
+		].sort(byLabel),
+		node: [
+			...Object.entries(ExportRegions).map(([key, node]) => [key, alertNodeLocation(node) + " (" + toTitleCase(dict[node.missionName] ?? node.missionType) + ")"] as [string, string]).sort(byLabel),
+			// Nodes with a fissure up right now that the export data doesn't have yet
+			...[...new Set((window.worldState?.ActiveMissions ?? []).filter(x => !ExportRegions[x.Node]).map(x => x.Node))]
+				.map(x => [x, x + " (not in browse.wf's data yet)"] as [string, string]),
+		],
 		faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value] as [string, string]).sort(byLabel),
 	};
