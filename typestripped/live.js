@@ -682,7 +682,11 @@ const standingCaps = [
     ["ZARIMAN", ["/Lotus/Language/Syndicates/ZarimanName"]],
     ["CAVIA", ["/Lotus/Language/EntratiLab/EntratiGeneral/EntratiLabSyndicateName"]],
     ["HEX", ["/Lotus/Language/1999/MessengerHexName"]],
-    ["KAHL", ["/Lotus/Language/Syndicates/KahlSyndicateName", "/Lotus/Language/NokkoColony/NokkoVendorName"]],
+    ["KAHL", ["/Lotus/Language/Syndicates/KahlSyndicateName"]],
+    ["NIGHTCAP", ["/Lotus/Language/NokkoColony/NokkoVendorName"]],
+    // Tau syndicates are newer than the export data, so their names are plain text for now.
+    ["FORNAX", ["Fornax Alliance"]],
+    ["GLAIVE", ["Cleaving Glaive"]],
 ];
 function getStarredStandingCaps() {
     try {
