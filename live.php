@@ -319,6 +319,24 @@
 						</div>
 					</div>
 				</div>
+				<div class="row g-3 d-none" id="tau-fissures-row">
+					<div class="col-md-6">
+						<div class="card mb-3">
+							<h5 class="card-header"><span data-collapse-toggle="tau-fissures"></span> Void Fissures (Tau)</h5>
+							<div class="card-body overflow-auto">
+								<table class="table table-sm table-hover table-borderless mb-0" id="tau-fissures-table"></table>
+							</div>
+						</div>
+					</div>
+					<div class="col-md-6">
+						<div class="card mb-3">
+							<h5 class="card-header"><span data-collapse-toggle="tau-sp-fissures"></span> Void Fissures (Tau, Steel Path)</h5>
+							<div class="card-body overflow-auto">
+								<table class="table table-sm table-hover table-borderless mb-0" id="tau-sp-fissures-table"></table>
+							</div>
+						</div>
+					</div>
+				</div>
 				<div class="row g-3 mb-3">
 					<div class="col-xxl-8">
 						<div class="card mb-3">

@@ -1359,7 +1359,7 @@ async function updateFissures()
 	for (const fissure of window.worldState.ActiveMissions)
 	{
 		fissures.push({
-			Category: fissure.Hard ? "sp-fissures" : "fissures",
+			Category: (fissure.Node.startsWith("TauNode") ? "tau-" : "") + (fissure.Hard ? "sp-fissures" : "fissures"),
 			Hard: fissure.Hard,
 			Activation: fissure.Activation,
 			Expiry: fissure.Expiry,
@@ -1386,6 +1386,8 @@ async function updateFissures()
 		"fissures": document.createElement("tbody"),
 		"sp-fissures": document.createElement("tbody"),
 		"rj-fissures": document.createElement("tbody"),
+		"tau-fissures": document.createElement("tbody"),
+		"tau-sp-fissures": document.createElement("tbody"),
 	}
 	let last_tier = {};
 	for (const fissure of fissures)
@@ -1398,10 +1400,10 @@ async function updateFissures()
 		{
 			const tr = document.createElement("tr");
 			const th = document.createElement("th");
-			if (fissure.Modifier != last_tier[fissure.Hard])
+			if (fissure.Modifier != last_tier[fissure.Category])
 			{
 				th.textContent = fissureTiers[fissure.Modifier] ?? fissure.Modifier;
-				last_tier[fissure.Hard] = fissure.Modifier;
+				last_tier[fissure.Category] = fissure.Modifier;
 			}
 			tr.appendChild(th);
 			const td = document.createElement("td");
@@ -1453,6 +1455,11 @@ async function updateFissures()
 	document.getElementById("sp-fissures-table").appendChild(tbody["sp-fissures"]);
 	document.getElementById("rj-fissures-table").innerHTML = "";
 	document.getElementById("rj-fissures-table").appendChild(tbody["rj-fissures"]);
+	document.getElementById("tau-fissures-table").innerHTML = "";
+	document.getElementById("tau-fissures-table").appendChild(tbody["tau-fissures"]);
+	document.getElementById("tau-sp-fissures-table").innerHTML = "";
+	document.getElementById("tau-sp-fissures-table").appendChild(tbody["tau-sp-fissures"]);
+	document.getElementById("tau-fissures-row").classList.toggle("d-none", tbody["tau-fissures"].children.length + tbody["tau-sp-fissures"].children.length == 0);
 }
 
 function conquestRiskTagToLoc(tag)
