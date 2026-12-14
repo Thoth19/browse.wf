@@ -659,6 +659,102 @@ async function updateGoals() {
         document.getElementById("goals-body").textContent = "None right now.";
     }
 }
+// Daily standing caps, which reset at 00:00 UTC. Syndicates that share a cap are one row. Starred rows stay on top and
+// are highlighted until ticked; the rest are folded away.
+const standingCaps = [
+    ["NORMAL", [
+            "/Lotus/Language/Syndicates/SteelMeridianName",
+            "/Lotus/Language/Syndicates/ArbitersName",
+            "/Lotus/Language/Syndicates/CephalonSudaName",
+            "/Lotus/Language/Syndicates/PerrinSequenceName",
+            "/Lotus/Language/Syndicates/RedVeilName",
+            "/Lotus/Language/Syndicates/NewLokaName",
+        ]],
+    ["PVP", ["/Lotus/Language/Syndicates/ConclaveName"]],
+    ["LIBRARY", ["/Lotus/Language/Syndicates/LibraryTitle"]],
+    ["CETUS", ["/Lotus/Language/Syndicates/CetusName"]],
+    ["QUILLS", ["/Lotus/Language/Syndicates/QuillsName"]],
+    ["SOLARIS", ["/Lotus/Language/Syndicates/SolarisSecretName"]],
+    ["VOX", ["/Lotus/Language/Syndicates/VoxSolName"]],
+    ["VENTKIDS", ["/Lotus/Language/Syndicates/VentkidsName"]],
+    ["ENTRATI", ["/Lotus/Language/InfestedMicroplanet/EntratiSyndicateName"]],
+    ["NECRALOID", ["/Lotus/Language/InfestedMicroplanet/NecraloidSyndicateName"]],
+    ["ZARIMAN", ["/Lotus/Language/Syndicates/ZarimanName"]],
+    ["CAVIA", ["/Lotus/Language/EntratiLab/EntratiGeneral/EntratiLabSyndicateName"]],
+    ["HEX", ["/Lotus/Language/1999/MessengerHexName"]],
+    ["KAHL", ["/Lotus/Language/Syndicates/KahlSyndicateName", "/Lotus/Language/NokkoColony/NokkoVendorName"]],
+];
+function getStarredStandingCaps() {
+    try {
+        return JSON.parse(localStorage.getItem("live.standing.starred")) ?? [];
+    }
+    catch (e) {
+        return [];
+    }
+}
+function renderStanding() {
+    const day = Math.trunc(Date.now() / 86400000);
+    const dayEnd = (day + 1) * 86400000;
+    setDatum("standing-header", "Daily Standing", dayEnd);
+    const starred = getStarredStandingCaps();
+    const body = document.getElementById("standing-body");
+    body.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+    const othersWasOpen = body.querySelector("details")?.open ?? false;
+    body.innerHTML = "";
+    const others = document.createElement("details");
+    others.open = othersWasOpen;
+    const summary = document.createElement("summary");
+    summary.className = "small text-secondary";
+    others.appendChild(summary);
+    let numOthers = 0;
+    for (const [bin, names] of standingCaps) {
+        const isStarred = starred.includes(bin);
+        const oid = "standing-" + bin + "-" + day;
+        const row = document.createElement("p");
+        row.className = "mb-1";
+        const star = document.createElement("a");
+        star.className = "standing-star";
+        star.textContent = isStarred ? "★" : "☆";
+        addTooltip(star, isStarred ? "Unstar (fold away)" : "Star (keep on top & highlight until capped)");
+        star.onclick = function () {
+            const list = getStarredStandingCaps().filter(x => x != bin);
+            if (!isStarred) {
+                list.push(bin);
+            }
+            localStorage.setItem("live.standing.starred", JSON.stringify(list));
+            renderStanding();
+        };
+        const label = document.createElement("span");
+        label.textContent = " " + names.map(x => dict[x] ?? x).join(" · ") + " ";
+        if (isStarred && !isOidMarkedAsCompleted(oid)) {
+            label.className = "fw-bold text-warning";
+        }
+        else if (isOidMarkedAsCompleted(oid)) {
+            label.className = "text-secondary";
+        }
+        const check = createCompletionToggle(oid);
+        check.addEventListener("click", renderStanding);
+        row.append(star, label, check);
+        if (isStarred) {
+            body.appendChild(row);
+        }
+        else {
+            others.appendChild(row);
+            ++numOthers;
+        }
+    }
+    summary.textContent = numOthers + " other" + (numOthers == 1 ? "" : "s");
+    if (numOthers != 0) {
+        body.appendChild(others);
+    }
+    if (starred.length == 0) {
+        body.insertBefore(Object.assign(document.createElement("p"), { className: "small text-secondary mb-1", textContent: "Star the syndicates you care about to keep them on top." }), body.firstChild);
+    }
+}
+function updateStanding() {
+    renderStanding();
+    setTimeout(updateStanding, (Math.trunc(Date.now() / 86400000) + 1) * 86400000 - Date.now());
+}
 function updateTeshin() {
     const EPOCH = 1736121600 * 1000;
     const week = Math.trunc((Date.now() - EPOCH) / 604800000);
@@ -684,6 +780,7 @@ function updateTeshin() {
     setTimeout(updateTeshin, weekEnd - Date.now());
 }
 updateTeshin();
+dicts_promise.then(updateStanding);
 const frameChoices = [
     ["/Lotus/Language/Suits/InfestationName", "/Lotus/Language/Suits/BardName", "/Lotus/Language/Suits/PriestName"],
     ["/Lotus/Language/Suits/GlassName", "/Lotus/Language/Suits/KhoraName", "/Lotus/Language/Suits/RevenantName"],

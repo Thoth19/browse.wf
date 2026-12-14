@@ -9,7 +9,7 @@
 	<style>
 		abbr { text-decoration: underline dotted; text-decoration-skip-ink: none; }
 		[data-bs-toggle=tooltip] { cursor: help; }
-		[data-notif-toggle], [data-notif-toggle] > span, .completion-check { text-decoration:none;cursor:pointer;color:inherit }
+		[data-notif-toggle], [data-notif-toggle] > span, .completion-check, .standing-star { text-decoration:none;cursor:pointer;color:inherit }
 		.completion-check { display: inline-block; width: 15px }
 		.card-block:not(:last-child) { margin-bottom: .5rem; }
 		[data-collapse-toggle], [data-collapse-toggle] > span { cursor:pointer }
@@ -128,6 +128,12 @@
 								<span class="d-block mb-1">&nbsp;</span>
 								<span class="d-block">&nbsp;</span>
 							</div>
+						</div>
+						<div class="card mb-3">
+							<div class="card-header d-flex">
+								<h5 class="mb-0"><span data-collapse-toggle="standing"></span> <span id="standing-header">Daily Standing</span></h5>
+							</div>
+							<div class="card-body" id="standing-body"></div>
 						</div>
 						<div class="card mb-3">
 							<div class="card-header d-flex">
@@ -376,6 +382,6 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv1"></script>
+	<script src="typestripped/live.js?lv2"></script>
 </body>
 </html>
