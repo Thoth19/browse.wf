@@ -9,6 +9,7 @@ const alertKindNames = {
     invasion: "Invasion",
     incursion: "Steel Path Incursion",
     circuit: "Circuit",
+    vendor: "Vendor Restock",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -18,6 +19,7 @@ const alertFieldNames = {
     objective: "Bonus objective",
     reward: "Reward",
     circuitReward: "Circuit reward",
+    vendor: "Vendor",
     missionType: "Mission type",
     node: "Node",
     faction: "Faction",
@@ -30,8 +32,15 @@ const alertKindFields = {
     invasion: ["reward", "missionType", "node", "faction"],
     incursion: ["missionType", "node", "faction"],
     circuit: ["circuitReward"],
+    vendor: ["vendor"],
 };
-const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "missionType", "node", "faction", "modifier"];
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "missionType", "node", "faction", "modifier"];
+// Vendors whose stock rotates every 8 hours, at 00:00, 08:00 and 16:00 UTC. The ids match the page's completion toggles.
+const ALERT_VENDOR_CYCLE = 8 * 3600_000;
+const alertVendors = {
+    yonta: "Archimedean Yonta: Voidplume Trades",
+    garvon: "Garvon: Portau Cards",
+};
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
 const alertInvasionRewards = [
@@ -416,6 +425,22 @@ function alertCollectEvents() {
             });
         }
     }
+    // Vendor restocks: each vendor is one event per 8-hour cycle.
+    {
+        const cycle = Math.trunc(Date.now() / ALERT_VENDOR_CYCLE);
+        for (const [vendor, name] of Object.entries(alertVendors)) {
+            events.push({
+                id: vendor + "8h" + cycle,
+                kind: "vendor",
+                activation: cycle * ALERT_VENDOR_CYCLE,
+                expiry: (cycle + 1) * ALERT_VENDOR_CYCLE,
+                label: "Restocked: " + name,
+                attrs: {
+                    vendor: [vendor],
+                },
+            });
+        }
+    }
     return events;
 }
 function alertIsCompleted(event) {
@@ -649,6 +674,7 @@ function alertGetOptions() {
             ...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)]).sort(byLabel),
             ...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)]).sort(byLabel),
         ],
+        vendor: Object.entries(alertVendors),
         missionType: [
             ...Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]),
             // Mission types of fissures up right now that the export data doesn't have yet
