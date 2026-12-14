@@ -237,6 +237,10 @@ function alertChallengeText(challenge, withCount) {
     const text = (dict[challenge.description] ?? dict[challenge.name] ?? "").split("\r\n").pop();
     return text.split("|COUNT|").join(withCount ? challenge.requiredCount.toString() : "#").replace(/\|[A-Z_]+\|/g, "").trim();
 }
+// Nodes newer than the export data, from supplemental-data/tauNodes.js if the page loaded it
+function alertSupplementalNode(id) {
+    return window.tauNodes?.[id];
+}
 function alertMissionTypeName(missionType) {
     return toTitleCase(dict[ExportMissionTypes[missionType]?.name] ?? missionType.replace(/^MT_/, "").split("_").join(" "));
 }
@@ -251,6 +255,7 @@ function alertCollectEvents() {
             // A node newer than the export data (e.g. Tau, until it's added) still gets an event, from what the world
             // state says: its mission type, which the game may show under another name, and no faction.
             const node = ExportRegions[fissure.Node];
+            const extra = node ? undefined : alertSupplementalNode(fissure.Node);
             const variant = fissure.Hard ? "hard" : "normal";
             events.push({
                 id: fissure._id.$oid,
@@ -258,10 +263,10 @@ function alertCollectEvents() {
                 activation: parseInt(fissure.Activation.$date.$numberLong),
                 expiry: parseInt(fissure.Expiry.$date.$numberLong),
                 label: (fissureTiers[fissure.Modifier] ?? fissure.Modifier) + " "
-                    + (node ? toTitleCase(dict[node.missionName]) : alertMissionTypeName(fissure.MissionType))
+                    + (node ? toTitleCase(dict[node.missionName]) : extra ? extra.missionName : alertMissionTypeName(fissure.MissionType))
                     + (fissure.Hard ? " (Steel Path)" : "")
-                    + (node ? " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "") : "")
-                    + " @ " + (node ? alertNodeLocation(node) : fissure.Node),
+                    + (node ? " - " + toTitleCase(dict[ExportFactions[node.faction]?.name] ?? "") : extra ? " - " + extra.faction : "")
+                    + " @ " + (node ? alertNodeLocation(node) : extra ? extra.name + ", " + extra.systemName : fissure.Node),
                 attrs: {
                     fissureVariant: [variant],
                     era: [fissure.Modifier],
@@ -652,9 +657,14 @@ function alertGetOptions() {
         ].sort(byLabel),
         node: [
             ...Object.entries(ExportRegions).map(([key, node]) => [key, alertNodeLocation(node) + " (" + toTitleCase(dict[node.missionName] ?? node.missionType) + ")"]).sort(byLabel),
-            // Nodes with a fissure up right now that the export data doesn't have yet
-            ...[...new Set((window.worldState?.ActiveMissions ?? []).filter(x => !ExportRegions[x.Node]).map(x => x.Node))]
-                .map(x => [x, x + " (not in browse.wf's data yet)"]),
+            // Nodes the export data doesn't have yet: every one in tauNodes.js, and any other with a fissure up right now
+            ...[...new Set([...Object.keys(window.tauNodes ?? {}), ...(window.worldState?.ActiveMissions ?? []).map(x => x.Node)])]
+                .filter(x => !ExportRegions[x])
+                .map(x => {
+                const extra = alertSupplementalNode(x);
+                return [x, extra ? extra.name + ", " + extra.systemName + " (" + extra.missionName + ")" : x + " (not in browse.wf's data yet)"];
+            })
+                .sort((a, b) => a[1].localeCompare(b[1])),
         ],
         faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]).sort(byLabel),
         modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value]).sort(byLabel),
