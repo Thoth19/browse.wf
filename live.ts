@@ -1414,6 +1414,7 @@ async function updateFissures()
 	await dict_promise;
 	await ExportRegions_promise;
 	await ExportFactions_promise;
+	await ExportMissionTypes_promise;
 
 	const fissures = [];
 	for (const fissure of window.worldState.ActiveMissions)
@@ -1425,6 +1426,7 @@ async function updateFissures()
 			Activation: fissure.Activation,
 			Expiry: fissure.Expiry,
 			Node: fissure.Node,
+			MissionType: fissure.MissionType,
 			Modifier: fissure.Modifier,
 		});
 	}
@@ -1468,11 +1470,25 @@ async function updateFissures()
 			tr.appendChild(th);
 			const td = document.createElement("td");
 			const node = ExportRegions[fissure.Node];
+			if (!node)
+			{
+				// A node newer than the export data (e.g. right after an update adds a system): show what the world state
+				// says. Its mission type is the underlying one, which the game may show under another name.
+				const b = document.createElement("b");
+				b.textContent = fissure.MissionType ? toTitleCase(dict[ExportMissionTypes[fissure.MissionType]?.name] ?? fissure.MissionType.replace(/^MT_/, "").split("_").join(" ")) : "?";
+				td.appendChild(b);
+				const span = document.createElement("span");
+				span.textContent = " @ " + fissure.Node + " ";
+				span.title = "This node isn't in browse.wf's data yet, so its name, faction and level are unknown, and the game may call the mission something else.";
+				td.appendChild(span);
+			}
+			else
 			{
 				const b = document.createElement("b");
 				b.textContent = toTitleCase(dict[node.missionName]);
 				td.appendChild(b);
 			}
+			if (node)
 			{
 				const span = document.createElement("span");
 				const baselvl = fissure.Hard ? 100 : 0;
