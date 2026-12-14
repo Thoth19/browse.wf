@@ -908,7 +908,9 @@ const fissureTiers = {
     VoidT5: "Requiem",
     VoidT6: "Omnia",
 };
+const tauNodes_promise = loadScriptPromise("supplemental-data/tauNodes.js").catch(e => console.error(e));
 async function updateFissures() {
+    await tauNodes_promise;
     await dict_promise;
     await ExportRegions_promise;
     await ExportFactions_promise;
@@ -960,14 +962,22 @@ async function updateFissures() {
             const td = document.createElement("td");
             const node = ExportRegions[fissure.Node];
             if (!node) {
-                // A node newer than the export data (e.g. right after an update adds a system): show what the world state
-                // says. Its mission type is the underlying one, which the game may show under another name.
+                // A node newer than the export data (e.g. right after an update adds a system): use tauNodes.js if it has
+                // it, else show what the world state says. Its mission type is the underlying one, which the game may show
+                // under another name (Tau's Harvest is MT_DEFENSE).
+                const extra = typeof tauNodes != "undefined" ? tauNodes[fissure.Node] : undefined;
                 const b = document.createElement("b");
-                b.textContent = fissure.MissionType ? toTitleCase(dict[ExportMissionTypes[fissure.MissionType]?.name] ?? fissure.MissionType.replace(/^MT_/, "").split("_").join(" ")) : "?";
+                b.textContent = extra ? extra.missionName : fissure.MissionType ? toTitleCase(dict[ExportMissionTypes[fissure.MissionType]?.name] ?? fissure.MissionType.replace(/^MT_/, "").split("_").join(" ")) : "?";
                 td.appendChild(b);
                 const span = document.createElement("span");
-                span.textContent = " @ " + fissure.Node + " ";
-                span.title = "This node isn't in browse.wf's data yet, so its name, faction and level are unknown, and the game may call the mission something else.";
+                if (extra) {
+                    const baselvl = fissure.Hard ? 100 : 0;
+                    span.textContent = " (" + (extra.minEnemyLevel + baselvl) + "-" + (extra.maxEnemyLevel + baselvl) + ") - " + extra.faction + " @ " + extra.name + ", " + extra.systemName + " ";
+                }
+                else {
+                    span.textContent = " @ " + fissure.Node + " ";
+                    span.title = "This node isn't in browse.wf's data yet, so its name, faction and level are unknown, and the game may call the mission something else.";
+                }
                 td.appendChild(span);
             }
             else {
