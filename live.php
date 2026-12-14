@@ -131,22 +131,34 @@
 						</div>
 						<div class="card mb-3">
 							<div class="card-header d-flex">
-								<h5 class="mb-0"><span data-collapse-toggle="vendors"></span> <span id="vendors-header">Vendors</h5>
-								<a class="m-auto me-0" data-notif-toggle="teshin"></a>
-							</div>
-							<div class="card-body">
-								<p class="mb-1">Steel Path Honors: <b id="teshin-offer"></b> <span id="teshin-check"></span></p>
-								<p class="mb-0">Iron Wake <span id="ironwake-check"></span></p>
-							</div>
-						</div>
-						<div class="card mb-3">
-							<div class="card-header d-flex">
 								<h5 class="mb-0"><span data-collapse-toggle="rotating-vendors"></span> <span id="rotating-vendors-header">8-Hour Vendors</span></h5>
 								<a class="m-auto me-0" data-notif-toggle="rotatingvendors"></a>
 							</div>
 							<div class="card-body">
 								<p class="mb-1">Archimedean Yonta: Voidplume Trades <span id="yonta-check"></span></p>
 								<p class="mb-0">Garvon: Portau Cards <span id="garvon-check"></span></p>
+							</div>
+						</div>
+						<div class="card mb-3">
+							<div class="card-header d-flex">
+								<h5 class="mb-0"><span data-collapse-toggle="daily-vendors"></span> <span id="daily-vendors-header">Daily Vendors</span></h5>
+								<a class="m-auto me-0" data-notif-toggle="dailyvendors"></a>
+							</div>
+							<div class="card-body">
+								<p class="mb-0">Acrithis: Arcane &amp; Captura <span id="acrithisdaily-check"></span></p>
+							</div>
+						</div>
+						<div class="card mb-3">
+							<div class="card-header d-flex">
+								<h5 class="mb-0"><span data-collapse-toggle="vendors"></span> <span id="vendors-header">Weekly Vendors</span></h5>
+								<a class="m-auto me-0" data-notif-toggle="teshin"></a>
+							</div>
+							<div class="card-body">
+								<p class="mb-1">Teshin: Steel Path Honors: <b id="teshin-offer"></b> <span id="teshin-check"></span></p>
+								<p class="mb-1">Palladino: Riven Slivers <span id="ironwake-check"></span></p>
+								<p class="mb-1">Bird 3: Archon Shard <span id="bird3shard-check"></span></p>
+								<p class="mb-1">Archimedean Yonta: 35,000 Kuva <span id="yontakuva-check"></span></p>
+								<p class="mb-0">Acrithis: Kuva for Scuttler Husks (3&times;) <span id="acrithiskuva-check"></span></p>
 							</div>
 						</div>
 						<div class="card mb-3">
@@ -386,6 +398,6 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv2"></script>
+	<script src="typestripped/live.js?lv3"></script>
 </body>
 </html>
