@@ -141,6 +141,16 @@
 						</div>
 						<div class="card mb-3">
 							<div class="card-header d-flex">
+								<h5 class="mb-0"><span data-collapse-toggle="rotating-vendors"></span> <span id="rotating-vendors-header">8-Hour Vendors</span></h5>
+								<a class="m-auto me-0" data-notif-toggle="rotatingvendors"></a>
+							</div>
+							<div class="card-body">
+								<p class="mb-1">Archimedean Yonta: Voidplume Trades <span id="yonta-check"></span></p>
+								<p class="mb-0">Garvon: Portau Cards <span id="garvon-check"></span></p>
+							</div>
+						</div>
+						<div class="card mb-3">
+							<div class="card-header d-flex">
 								<h5 class="mb-0"><span data-collapse-toggle="weekly-missions"></span> <span id="circuit-header">Weekly Missions</h5>
 								<a class="m-auto me-0" data-notif-toggle="circuit"></a>
 							</div>
@@ -376,6 +386,6 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv1"></script>
+	<script src="typestripped/live.js?lv2"></script>
 </body>
 </html>

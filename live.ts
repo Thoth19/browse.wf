@@ -123,6 +123,7 @@ declare global {
 		incursions_expiry: number;
 
 		refresh_weekly_at: number;
+		refresh_rotating_vendors_at: number;
 
 		worldState: {
 			Events: any[];
@@ -1068,6 +1069,29 @@ function updateTeshin()
 	setTimeout(updateTeshin, weekEnd - Date.now());
 }
 updateTeshin();
+
+// Some vendors restock every 8 hours, at 00:00, 08:00 and 16:00 UTC.
+function updateRotatingVendors(): void
+{
+	const CYCLE = 8 * 3600_000;
+	const cycle = Math.trunc(Date.now() / CYCLE);
+	const cycleEnd = (cycle + 1) * CYCLE;
+	if (window.refresh_rotating_vendors_at && localStorage.getItem("live.notif.rotatingvendors"))
+	{
+		sendNotification("8-hour vendors restocked: Archimedean Yonta, Garvon.");
+	}
+	window.refresh_rotating_vendors_at = cycleEnd;
+	setDatum("rotating-vendors-header", "8-Hour Vendors", cycleEnd);
+	for (const name of ["yonta", "garvon"])
+	{
+		const elm = document.getElementById(name + "-check");
+		elm.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+		elm.innerHTML = "";
+		elm.appendChild(createCompletionToggle(name + "8h" + cycle));
+	}
+	setTimeout(updateRotatingVendors, cycleEnd - Date.now());
+}
+updateRotatingVendors();
 
 const frameChoices = [
 	["/Lotus/Language/Suits/InfestationName", "/Lotus/Language/Suits/BardName", "/Lotus/Language/Suits/PriestName"],
