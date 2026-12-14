@@ -35,12 +35,28 @@ const alertKindFields = {
     vendor: ["vendor"],
 };
 const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "missionType", "node", "faction", "modifier"];
-// Vendors whose stock rotates every 8 hours, at 00:00, 08:00 and 16:00 UTC. The ids match the page's completion toggles.
-const ALERT_VENDOR_CYCLE = 8 * 3600_000;
 const alertVendors = {
-    yonta: "Archimedean Yonta: Voidplume Trades",
-    garvon: "Garvon: Portau Cards",
+    yonta: { name: "Archimedean Yonta: Voidplume Trades", period: "8h" },
+    garvon: { name: "Garvon: Portau Cards", period: "8h" },
+    acrithisdaily: { name: "Acrithis: Arcane & Captura", period: "daily" },
+    teshin: { name: "Teshin: Steel Path Honors", period: "weekly" },
+    ironwake: { name: "Palladino: Riven Slivers", period: "weekly" },
+    bird3shard: { name: "Bird 3: Archon Shard", period: "weekly" },
+    yontakuva: { name: "Archimedean Yonta: 35,000 Kuva", period: "weekly" },
+    acrithiskuva: { name: "Acrithis: Kuva for Scuttler Husks", period: "weekly" },
 };
+const alertVendorPeriodNames = { "8h": "8-hour", daily: "Daily", weekly: "Weekly" };
+const ALERT_WEEK_EPOCH = 1736121600_000; // a Monday 00:00 UTC
+// The current restock window of a vendor period, and the id suffix the page's completion toggle uses for it.
+function alertVendorCycle(period, now) {
+    if (period == "weekly") {
+        const week = Math.trunc((now - ALERT_WEEK_EPOCH) / 604800_000);
+        return { suffix: week.toString(), start: ALERT_WEEK_EPOCH + week * 604800_000, end: ALERT_WEEK_EPOCH + (week + 1) * 604800_000 };
+    }
+    const length = (period == "8h" ? 8 : 24) * 3600_000;
+    const cycle = Math.trunc(now / length);
+    return { suffix: (period == "8h" ? "8h" : "") + cycle, start: cycle * length, end: (cycle + 1) * length };
+}
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
 const alertInvasionRewards = [
@@ -425,21 +441,19 @@ function alertCollectEvents() {
             });
         }
     }
-    // Vendor restocks: each vendor is one event per 8-hour cycle.
-    {
-        const cycle = Math.trunc(Date.now() / ALERT_VENDOR_CYCLE);
-        for (const [vendor, name] of Object.entries(alertVendors)) {
-            events.push({
-                id: vendor + "8h" + cycle,
-                kind: "vendor",
-                activation: cycle * ALERT_VENDOR_CYCLE,
-                expiry: (cycle + 1) * ALERT_VENDOR_CYCLE,
-                label: "Restocked: " + name,
-                attrs: {
-                    vendor: [vendor],
-                },
-            });
-        }
+    // Vendor restocks: each vendor offer is one event per restock.
+    for (const [vendor, info] of Object.entries(alertVendors)) {
+        const cycle = alertVendorCycle(info.period, Date.now());
+        events.push({
+            id: vendor + cycle.suffix,
+            kind: "vendor",
+            activation: cycle.start,
+            expiry: cycle.end,
+            label: "Restocked: " + info.name,
+            attrs: {
+                vendor: [vendor],
+            },
+        });
     }
     return events;
 }
@@ -674,7 +688,7 @@ function alertGetOptions() {
             ...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)]).sort(byLabel),
             ...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)]).sort(byLabel),
         ],
-        vendor: Object.entries(alertVendors),
+        vendor: Object.entries(alertVendors).map(([key, info]) => [key, alertVendorPeriodNames[info.period] + ": " + info.name]),
         missionType: [
             ...Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)]),
             // Mission types of fissures up right now that the export data doesn't have yet
