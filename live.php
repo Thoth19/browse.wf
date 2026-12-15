@@ -195,7 +195,8 @@
 								<p class="mb-1">Palladino: Riven Slivers <span id="ironwake-check"></span></p>
 								<p class="mb-1">Bird 3: Archon Shard <span id="bird3shard-check"></span></p>
 								<p class="mb-1">Archimedean Yonta: 35,000 Kuva <span id="yontakuva-check"></span></p>
-								<p class="mb-0">Acrithis: Kuva for Scuttler Husks (3&times;) <span id="acrithiskuva-check"></span></p>
+								<p class="mb-1">Acrithis: Kuva for Scuttler Husks (3&times;) <span id="acrithiskuva-check"></span></p>
+								<p class="mb-0">Catulast: Aya for Distilled Lashali <span id="catulastaya-check"></span></p>
 							</div>
 						</div>
 						<div class="card mb-3">
