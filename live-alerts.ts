@@ -11,6 +11,7 @@ import type { IChallenge, IFaction, IMissionType, IRegion, TFaction, TMissionTyp
 
 // live.ts / common.js
 declare const dict: Record<string, string>;
+declare const osdict: Record<string, string>;
 declare const ExportRegions: Record<string, IRegion>;
 declare const ExportChallenges: Record<string, IChallenge>;
 declare const ExportMissionTypes: Record<TMissionType, IMissionType>;
@@ -32,8 +33,8 @@ declare function isOidMarkedAsCompleted(oid: string): boolean;
 declare function createCompletionToggle(oid: string): HTMLAnchorElement;
 declare function getItemNamePromise(uniqueName: string): Promise<string>;
 
-type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion" | "incursion" | "circuit" | "vendor";
-type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "circuitReward" | "vendor" | "missionType" | "node" | "faction" | "modifier";
+type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion" | "incursion" | "circuit" | "vendor" | "archimedea" | "netracell";
+type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "circuitReward" | "vendor" | "archimedea" | "deviation" | "risk" | "personalModifier" | "missionType" | "node" | "faction" | "modifier";
 
 interface IAlertWindow {
 	days:  boolean[]; // index 0 = Sunday
@@ -91,6 +92,8 @@ const alertKindNames: Record<TAlertKind, string> = {
 	incursion: "Steel Path Incursion",
 	circuit: "Circuit",
 	vendor: "Vendor Restock",
+	archimedea: "Elite Archimedea",
+	netracell: "Netracells",
 };
 
 const alertFieldNames: Record<TAlertField, string> = {
@@ -102,6 +105,10 @@ const alertFieldNames: Record<TAlertField, string> = {
 	reward: "Reward",
 	circuitReward: "Circuit reward",
 	vendor: "Vendor",
+	archimedea: "Archimedea",
+	deviation: "Deviation",
+	risk: "Risk",
+	personalModifier: "Personal modifier",
 	missionType: "Mission type",
 	node: "Node",
 	faction: "Faction",
@@ -116,9 +123,11 @@ const alertKindFields: Record<TAlertKind, TAlertField[]> = {
 	incursion: ["missionType", "node", "faction"],
 	circuit: ["circuitReward"],
 	vendor: ["vendor"],
+	archimedea: ["archimedea", "missionType", "faction", "deviation", "risk", "personalModifier"],
+	netracell: [],
 };
 
-const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "missionType", "node", "faction", "modifier"];
+const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "missionType", "node", "faction", "modifier"];
 
 // Vendor offers that restock on a timer: every 8 hours (00:00, 08:00 & 16:00 UTC), daily (00:00 UTC) or weekly
 // (Monday 00:00 UTC). Event ids match the page's completion toggles.
@@ -147,6 +156,48 @@ function alertVendorCycle(period: TAlertVendorPeriod, now: number): { suffix: st
 	const length = (period == "8h" ? 8 : 24) * 3600_000;
 	const cycle = Math.trunc(now / length);
 	return { suffix: (period == "8h" ? "8h" : "") + cycle, start: cycle * length, end: (cycle + 1) * length };
+}
+
+// Elite Deep Archimedea (CT_LAB) & Elite Temporal Archimedea (CT_HEX). A few world-state tags are named differently
+// in the dictionary (same mapping as conquestRiskTagToLoc & conquestVariableTagToLoc in live.ts).
+const alertArchimedeaTypes: Record<string, { name: string, completionPrefix: string, variantPrefix: string }> = {
+	CT_LAB: { name: "Elite Deep Archimedea", completionPrefix: "labconquest-", variantPrefix: "LabConquest_" },
+	CT_HEX: { name: "Elite Temporal Archimedea", completionPrefix: "hexconquest-", variantPrefix: "HexConquest_" },
+};
+const alertConquestRiskLoc: Record<string, string> = { EMPBlackHole: "MagneticHounds" };
+const alertConquestVariableLoc: Record<string, string> = { DullBlades: "ComboCountChance", Undersupplied: "MaxAmmo" };
+
+// Options for a conquest field: every name the dictionary has under the prefix, keyed by world-state tag, plus any tag
+// in this week's conquests that the dictionary doesn't know.
+function alertConquestOptions(prefix: string, tagToLoc: Record<string, string>, current: string[], label: (tag: string) => string): [string, string][]
+{
+	const locToTag = Object.fromEntries(Object.entries(tagToLoc).map(([tag, loc]) => [loc, tag]));
+	const tags = new Set(current);
+	for (const key of Object.keys(osdict ?? {}))
+	{
+		if (key.startsWith(prefix) && !key.includes("_Desc"))
+		{
+			const loc = key.substring(prefix.length);
+			tags.add(locToTag[loc] ?? loc);
+		}
+	}
+	return [...tags].map(tag => [tag, label(tag)] as [string, string]).sort((a, b) => a[1].localeCompare(b[1]));
+}
+
+function alertConquestRiskName(tag: string): string
+{
+	return osdict?.["/Lotus/Language/Conquest/Condition_" + (alertConquestRiskLoc[tag] ?? tag)] ?? tag;
+}
+
+function alertConquestVariableName(tag: string): string
+{
+	return osdict?.["/Lotus/Language/Conquest/PersonalMod_" + (alertConquestVariableLoc[tag] ?? tag)] ?? tag;
+}
+
+// Deviations are keyed "LabConquest_X" / "HexConquest_X", as the same name can be a deviation in both.
+function alertConquestDeviationName(key: string): string
+{
+	return (key.startsWith("Lab") ? "EDA: " : "ETA: ") + (osdict?.["/Lotus/Language/Conquest/MissionVariant_" + key] ?? key.split("_").pop());
 }
 
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
@@ -627,6 +678,48 @@ function alertCollectEvents(): IAlertEvent[]
 			});
 		}
 	}
+	// Elite Archimedea: one event per type per week, with the elite (CD_HARD) risks.
+	for (const conquest of window.worldState?.Conquests ?? [])
+	{
+		const type = alertArchimedeaTypes[conquest.Type];
+		if (!type)
+		{
+			continue;
+		}
+		const expiry = parseInt(conquest.Expiry.$date.$numberLong);
+		events.push({
+			id: "archimedea:" + conquest.Type + ":" + expiry,
+			completionId: type.completionPrefix + expiry,
+			kind: "archimedea",
+			activation: parseInt(conquest.Activation.$date.$numberLong),
+			expiry: expiry,
+			label: type.name + ": " + conquest.Missions.map(x => alertMissionTypeName(x.missionType)).join(" · "),
+			attrs: {
+				archimedea: [conquest.Type],
+				missionType: conquest.Missions.map(x => x.missionType),
+				faction: conquest.Missions.map(x => x.faction),
+				deviation: conquest.Missions.map(x => type.variantPrefix + x.difficulties[0].deviation),
+				risk: conquest.Missions.flatMap(x => (x.difficulties[1] ?? x.difficulties[0]).risks),
+				personalModifier: conquest.Variables,
+			},
+		});
+	}
+	// Netracells: 5 runs a week on the Circuit's weekly reset. Done once the 5th box is ticked.
+	if (typeof CIRCUIT_EPOCH != "undefined")
+	{
+		const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+		const weekStart = CIRCUIT_EPOCH + week * 604800000;
+		const done = [1, 2, 3, 4, 5].filter(i => isOidMarkedAsCompleted("netracell" + i + "-" + week)).length;
+		events.push({
+			id: "netracell-" + week,
+			completionId: "netracell5-" + week,
+			kind: "netracell",
+			activation: weekStart,
+			expiry: weekStart + 604800000,
+			label: "Netracells (" + done + "/5 done this week)",
+			attrs: {},
+		});
+	}
 	// Vendor restocks: each vendor offer is one event per restock.
 	for (const [vendor, info] of Object.entries(alertVendors))
 	{
@@ -942,6 +1035,14 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 			...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 			...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 		],
+		archimedea: Object.entries(alertArchimedeaTypes).map(([key, info]) => [key, info.name] as [string, string]),
+		deviation: alertConquestOptions("/Lotus/Language/Conquest/MissionVariant_", {},
+			(window.worldState?.Conquests ?? []).flatMap(c => c.Missions.map(m => (alertArchimedeaTypes[c.Type]?.variantPrefix ?? "") + m.difficulties[0].deviation)),
+			alertConquestDeviationName),
+		risk: alertConquestOptions("/Lotus/Language/Conquest/Condition_", alertConquestRiskLoc,
+			(window.worldState?.Conquests ?? []).flatMap(c => c.Missions.flatMap(m => m.difficulties.flatMap(d => d.risks))), alertConquestRiskName),
+		personalModifier: alertConquestOptions("/Lotus/Language/Conquest/PersonalMod_", alertConquestVariableLoc,
+			(window.worldState?.Conquests ?? []).flatMap(c => c.Variables), alertConquestVariableName),
 		vendor: Object.entries(alertVendors).map(([key, info]) => [key, alertVendorPeriodNames[info.period] + ": " + info.name] as [string, string]),
 		missionType: [
 			...Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]),
