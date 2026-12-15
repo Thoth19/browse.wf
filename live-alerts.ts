@@ -1,6 +1,6 @@
 import type { IChallenge, IFaction, IMissionType, IRegion, TFaction, TMissionType } from "warframe-public-export-plus";
 
-// Rule-based alerts for fissures, sorties, bounties, invasions, incursions, the Circuit & vendor restocks.
+// Rule-based alerts for fissures, sorties, Archon Hunts, bounties, invasions, incursions, the Circuit & vendor restocks.
 //
 // The user keeps a set of default settings plus any number of rules. A rule targets one kind of event and
 // can override the schedule and each filter of the defaults. An event raises an alert the first time it is
@@ -35,8 +35,8 @@ declare function isOidMarkedAsCompleted(oid: string): boolean;
 declare function createCompletionToggle(oid: string): HTMLAnchorElement;
 declare function getItemNamePromise(uniqueName: string): Promise<string>;
 
-type TAlertKind = "fissure" | "sortie" | "bounty" | "invasion" | "incursion" | "circuit" | "vendor" | "archimedea" | "netracell" | "standing";
-type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "circuitReward" | "vendor" | "archimedea" | "deviation" | "risk" | "personalModifier" | "missionType" | "node" | "faction" | "modifier";
+type TAlertKind = "fissure" | "sortie" | "archonhunt" | "bounty" | "invasion" | "incursion" | "circuit" | "vendor" | "archimedea" | "netracell" | "standing";
+type TAlertField = "fissureVariant" | "era" | "board" | "tier" | "objective" | "reward" | "circuitReward" | "vendor" | "archimedea" | "deviation" | "risk" | "personalModifier" | "archon" | "missionType" | "node" | "faction" | "modifier";
 
 interface IAlertWindow {
 	days:  boolean[]; // index 0 = Sunday
@@ -97,6 +97,7 @@ const ALERT_SENT_MAX_AGE = 14 * 24 * 60 * 60 * 1000; // how long to remember ale
 const alertKindNames: Record<TAlertKind, string> = {
 	fissure: "Void Fissure",
 	sortie: "Sortie",
+	archonhunt: "Archon Hunt",
 	bounty: "Bounty",
 	invasion: "Invasion",
 	incursion: "Steel Path Incursion",
@@ -120,6 +121,7 @@ const alertFieldNames: Record<TAlertField, string> = {
 	deviation: "Deviation",
 	risk: "Risk",
 	personalModifier: "Personal modifier",
+	archon: "Archon",
 	missionType: "Mission type",
 	node: "Node",
 	faction: "Faction",
@@ -129,6 +131,7 @@ const alertFieldNames: Record<TAlertField, string> = {
 const alertKindFields: Record<TAlertKind, TAlertField[]> = {
 	fissure: ["fissureVariant", "era", "missionType", "node", "faction"],
 	sortie: ["missionType", "node", "faction", "modifier"],
+	archonhunt: ["archon", "missionType", "node"],
 	bounty: ["board", "tier", "objective", "missionType", "node", "faction"],
 	invasion: ["reward", "missionType", "node", "faction"],
 	incursion: ["missionType", "node", "faction"],
@@ -139,7 +142,14 @@ const alertKindFields: Record<TAlertKind, TAlertField[]> = {
 	standing: [],
 };
 
-const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "missionType", "node", "faction", "modifier"];
+const alertAllFields: TAlertField[] = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "archon", "missionType", "node", "faction", "modifier"];
+
+// The Archon Hunt's boss decides which colour of Archon Shard it drops.
+const alertArchons: Record<string, string> = {
+	SORTIE_BOSS_AMAR: "Amar (Crimson shard)",
+	SORTIE_BOSS_NIRA: "Nira (Amber shard)",
+	SORTIE_BOSS_BOREAL: "Boreal (Azure shard)",
+};
 
 // Vendor offers that restock on a timer: every 8 hours (00:00, 08:00 & 16:00 UTC), daily (00:00 UTC) or weekly
 // (Monday 00:00 UTC). Event ids match the page's completion toggles.
@@ -572,6 +582,25 @@ function alertCollectEvents(): IAlertEvent[]
 					node: sortie.Variants.map(x => x.node),
 					faction: nodes.map(x => x.faction),
 					modifier: sortie.Variants.map(x => x.modifierType),
+				},
+			});
+		}
+	}
+	if (worldState)
+	{
+		for (const hunt of worldState.LiteSorties ?? [])
+		{
+			events.push({
+				id: hunt._id.$oid, // the Archon Hunt card's completion toggle
+				kind: "archonhunt",
+				activation: parseInt(hunt.Activation.$date.$numberLong),
+				expiry: parseInt(hunt.Expiry.$date.$numberLong),
+				label: "Archon Hunt: " + (alertArchons[hunt.Boss] ?? hunt.Boss) + ": "
+					+ hunt.Missions.map(x => toTitleCase(dict[ExportMissionTypes[x.missionType]?.name] ?? x.missionType)).join(", "),
+				attrs: {
+					archon: [hunt.Boss],
+					missionType: hunt.Missions.map(x => x.missionType),
+					node: hunt.Missions.map(x => x.node),
 				},
 			});
 		}
@@ -1088,6 +1117,7 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 			...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 			...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)] as [string, string]).sort(byLabel),
 		],
+		archon: Object.entries(alertArchons),
 		archimedea: Object.entries(alertArchimedeaTypes).map(([key, info]) => [key, info.name] as [string, string]),
 		deviation: alertConquestOptions("/Lotus/Language/Conquest/MissionVariant_", {},
 			(window.worldState?.Conquests ?? []).flatMap(c => c.Missions.map(m => (alertArchimedeaTypes[c.Type]?.variantPrefix ?? "") + m.difficulties[0].deviation)),
