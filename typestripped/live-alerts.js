@@ -1106,6 +1106,26 @@ function renderAlertSettings() {
         div.append(input, label);
         root.appendChild(div);
     }
+    // New rules: at the top so they're reachable without scrolling past every rule. The new rule is added at the end of
+    // the list, scrolled to, and its name selected for typing.
+    {
+        const div = alertEl("div", "d-flex flex-wrap gap-2 mb-3");
+        for (const kind of Object.keys(alertKindNames)) {
+            const add = alertEl("button", "btn btn-sm btn-primary", "+ " + alertKindNames[kind] + " rule");
+            add.onclick = () => {
+                const id = alertNewId();
+                alertConfig.rules.push({ id, name: "New " + alertKindNames[kind].toLowerCase() + " rule", enabled: true, kind, filters: {} });
+                alertChanged(true);
+                const card = document.querySelector("[data-alert-rule=\"" + id + "\"]");
+                card?.scrollIntoView({ block: "start" });
+                const name = card?.querySelector("input.form-control");
+                name?.focus();
+                name?.select();
+            };
+            div.appendChild(add);
+        }
+        root.appendChild(div);
+    }
     // Defaults
     {
         const card = alertEl("div", "card mb-3");
@@ -1121,6 +1141,7 @@ function renderAlertSettings() {
     // Rules
     alertConfig.rules.forEach((rule, index) => {
         const card = alertEl("div", "card mb-3" + (rule.enabled ? "" : " opacity-75"));
+        card.setAttribute("data-alert-rule", rule.id);
         const header = alertEl("div", "card-header d-flex align-items-center gap-2");
         const enabled = alertEl("input", "form-check-input mt-0");
         enabled.type = "checkbox";
@@ -1203,14 +1224,6 @@ function renderAlertSettings() {
     // Actions
     {
         const div = alertEl("div", "d-flex flex-wrap gap-2 mb-3");
-        for (const kind of Object.keys(alertKindNames)) {
-            const add = alertEl("button", "btn btn-sm btn-primary", "+ " + alertKindNames[kind] + " rule");
-            add.onclick = () => {
-                alertConfig.rules.push({ id: alertNewId(), name: "New " + alertKindNames[kind].toLowerCase() + " rule", enabled: true, kind, filters: {} });
-                alertChanged(true);
-            };
-            div.appendChild(add);
-        }
         const test = alertEl("button", "btn btn-sm btn-outline-secondary ms-auto", "Send test notification");
         test.onclick = () => {
             if (Notification.permission != "granted") {
