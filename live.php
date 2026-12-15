@@ -50,6 +50,7 @@
 						<h5 class="modal-title" id="alert-rules-title">Alert rules</h5>
 						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
 					</div>
+					<div class="border-bottom px-3 py-2 d-none" id="phone-alerts"></div>
 					<div class="modal-body" id="alert-rules-body">Loading...</div>
 				</div>
 			</div>
@@ -464,5 +465,6 @@
 	<script src="typestripped/live-alerts.js?lv19"></script>
 	<script src="supplemental-data/liveLayout.js?lv1"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
+	<script src="typestripped/live-phone.js?lv1"></script>
 </body>
 </html>

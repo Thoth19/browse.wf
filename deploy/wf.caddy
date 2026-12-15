@@ -12,8 +12,15 @@ __DOMAIN__ {
 	abort @direct
 
 	encode zstd gzip
-	root * /srv/wf/current
-	file_server
+
+	# Phone alerts (server/wf-alerts.js, the wf-alerts service). It checks Cloudflare Access's signed token itself.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8791
+	}
+	handle {
+		root * /srv/wf/current
+		file_server
+	}
 
 	header {
 		# Script names carry ?lvN cache-busters, but the page itself changes with each deploy.

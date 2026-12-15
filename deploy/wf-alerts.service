@@ -1,0 +1,32 @@
+# Phone alerts for the hosted live page (server/wf-alerts.js). Installed as /etc/systemd/system/wf-alerts.service by
+# tools/deploy-server.sh. Runs as a throwaway user with its own state directory (/var/lib/wf-alerts) and a bundled Node
+# runtime in /srv/wf-alerts/node, so nothing else on the machine is touched. /etc/wf-alerts.env (root only) holds
+# TELEGRAM_BOT_TOKEN, ACCESS_TEAM_DOMAIN and ACCESS_AUD.
+[Unit]
+Description=wf.thoth19.com phone alerts (Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/srv/wf-alerts/node/bin/node --max-old-space-size=160 /srv/wf-alerts/current/wf-alerts.js
+EnvironmentFile=/etc/wf-alerts.env
+Environment=PORT=8791 SITE_URL=https://wf.thoth19.com/
+DynamicUser=yes
+StateDirectory=wf-alerts
+StateDirectoryMode=0700
+Restart=always
+RestartSec=10
+MemoryMax=220M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
