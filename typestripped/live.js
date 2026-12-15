@@ -1253,8 +1253,8 @@ async function updateConquests() {
                     {
                         const td = document.createElement("td");
                         const abbr = document.createElement("abbr");
-                        abbr.textContent = osdict["/Lotus/Language/Conquest/MissionVariant_LabConquest_" + mission.difficulties[0].deviation];
-                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/MissionVariant_LabConquest_" + mission.difficulties[0].deviation + "_Desc"]);
+                        abbr.textContent = osdict["/Lotus/Language/Conquest/MissionVariant_LabConquest_" + mission.difficulties[0].deviation] ?? mission.difficulties[0].deviation;
+                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/MissionVariant_LabConquest_" + mission.difficulties[0].deviation + "_Desc"] ?? "");
                         td.appendChild(abbr);
                         tr.appendChild(td);
                     }
@@ -1262,8 +1262,8 @@ async function updateConquests() {
                         const risk = conquestRiskTagToLoc(mission.difficulties[1].risks[i]);
                         const td = document.createElement("td");
                         const abbr = document.createElement("abbr");
-                        abbr.textContent = osdict["/Lotus/Language/Conquest/Condition_" + risk];
-                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/Condition_" + risk + "_Desc"]);
+                        abbr.textContent = osdict["/Lotus/Language/Conquest/Condition_" + risk] ?? risk;
+                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/Condition_" + risk + "_Desc"] ?? "");
                         td.appendChild(abbr);
                         tr.appendChild(td);
                     }
@@ -1278,8 +1278,9 @@ async function updateConquests() {
                     const fv = conquestVariableTagToLoc(tag);
                     const td = document.createElement("td");
                     const abbr = document.createElement("abbr");
-                    abbr.textContent = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv];
-                    let desc = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv + "_Desc"].replaceAll(/<[^>]+>/g, "");
+                    // Newer modifiers can be missing from the dictionary (e.g. ChannelDrain): show the tag rather than stop here
+                    abbr.textContent = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv] ?? fv;
+                    let desc = (osdict["/Lotus/Language/Conquest/PersonalMod_" + fv + "_Desc"] ?? "").replaceAll(/<[^>]+>/g, "");
                     if (fv == "ShieldDelay") {
                         desc = desc.split("|val|").join("500");
                     }
@@ -1307,8 +1308,8 @@ async function updateConquests() {
                     {
                         const td = document.createElement("td");
                         const abbr = document.createElement("abbr");
-                        abbr.textContent = osdict["/Lotus/Language/Conquest/MissionVariant_HexConquest_" + mission.difficulties[0].deviation];
-                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/MissionVariant_HexConquest_" + mission.difficulties[0].deviation + "_Desc"]);
+                        abbr.textContent = osdict["/Lotus/Language/Conquest/MissionVariant_HexConquest_" + mission.difficulties[0].deviation] ?? mission.difficulties[0].deviation;
+                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/MissionVariant_HexConquest_" + mission.difficulties[0].deviation + "_Desc"] ?? "");
                         td.appendChild(abbr);
                         tr.appendChild(td);
                     }
@@ -1316,8 +1317,8 @@ async function updateConquests() {
                         const risk = conquestRiskTagToLoc(mission.difficulties[1].risks[i]);
                         const td = document.createElement("td");
                         const abbr = document.createElement("abbr");
-                        abbr.textContent = osdict["/Lotus/Language/Conquest/Condition_" + risk];
-                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/Condition_" + risk + "_Desc"]);
+                        abbr.textContent = osdict["/Lotus/Language/Conquest/Condition_" + risk] ?? risk;
+                        addTooltip(abbr, osdict["/Lotus/Language/Conquest/Condition_" + risk + "_Desc"] ?? "");
                         td.appendChild(abbr);
                         tr.appendChild(td);
                     }
@@ -1332,8 +1333,9 @@ async function updateConquests() {
                     const fv = conquestVariableTagToLoc(tag);
                     const td = document.createElement("td");
                     const abbr = document.createElement("abbr");
-                    abbr.textContent = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv];
-                    let desc = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv + "_Desc"].replaceAll(/<[^>]+>/g, "");
+                    // Newer modifiers can be missing from the dictionary (e.g. ChannelDrain): show the tag rather than stop here
+                    abbr.textContent = osdict["/Lotus/Language/Conquest/PersonalMod_" + fv] ?? fv;
+                    let desc = (osdict["/Lotus/Language/Conquest/PersonalMod_" + fv + "_Desc"] ?? "").replaceAll(/<[^>]+>/g, "");
                     if (fv == "ShieldDelay") {
                         desc = desc.split("|val|").join("500");
                     }
