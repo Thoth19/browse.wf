@@ -11,7 +11,6 @@ import type { IChallenge, IFaction, IMissionType, IRegion, TFaction, TMissionTyp
 
 // live.ts / common.js
 declare const dict: Record<string, string>;
-declare const osdict: Record<string, string>;
 declare const ExportRegions: Record<string, IRegion>;
 declare const ExportChallenges: Record<string, IChallenge>;
 declare const ExportMissionTypes: Record<TMissionType, IMissionType>;
@@ -187,6 +186,13 @@ const alertArchimedeaTypes: Record<string, { name: string, completionPrefix: str
 	CT_LAB: { name: "Elite Deep Archimedea", completionPrefix: "labconquest-", variantPrefix: "LabConquest_" },
 	CT_HEX: { name: "Elite Temporal Archimedea", completionPrefix: "hexconquest-", variantPrefix: "HexConquest_" },
 };
+// The OS dictionary arrives after the page starts (live.ts sets window.osdict); until then this is undefined. A bare
+// `osdict` would throw a ReferenceError instead.
+function alertOsdict(): Record<string, string> | undefined
+{
+	return (window as any).osdict;
+}
+
 const alertConquestRiskLoc: Record<string, string> = { EMPBlackHole: "MagneticHounds" };
 const alertConquestVariableLoc: Record<string, string> = { DullBlades: "ComboCountChance", Undersupplied: "MaxAmmo" };
 
@@ -196,7 +202,7 @@ function alertConquestOptions(prefix: string, tagToLoc: Record<string, string>, 
 {
 	const locToTag = Object.fromEntries(Object.entries(tagToLoc).map(([tag, loc]) => [loc, tag]));
 	const tags = new Set(current);
-	for (const key of Object.keys(osdict ?? {}))
+	for (const key of Object.keys(alertOsdict() ?? {}))
 	{
 		if (key.startsWith(prefix) && !key.includes("_Desc"))
 		{
@@ -209,18 +215,18 @@ function alertConquestOptions(prefix: string, tagToLoc: Record<string, string>, 
 
 function alertConquestRiskName(tag: string): string
 {
-	return osdict?.["/Lotus/Language/Conquest/Condition_" + (alertConquestRiskLoc[tag] ?? tag)] ?? tag;
+	return alertOsdict()?.["/Lotus/Language/Conquest/Condition_" + (alertConquestRiskLoc[tag] ?? tag)] ?? tag;
 }
 
 function alertConquestVariableName(tag: string): string
 {
-	return osdict?.["/Lotus/Language/Conquest/PersonalMod_" + (alertConquestVariableLoc[tag] ?? tag)] ?? tag;
+	return alertOsdict()?.["/Lotus/Language/Conquest/PersonalMod_" + (alertConquestVariableLoc[tag] ?? tag)] ?? tag;
 }
 
 // Deviations are keyed "LabConquest_X" / "HexConquest_X", as the same name can be a deviation in both.
 function alertConquestDeviationName(key: string): string
 {
-	return (key.startsWith("Lab") ? "EDA: " : "ETA: ") + (osdict?.["/Lotus/Language/Conquest/MissionVariant_" + key] ?? key.split("_").pop());
+	return (key.startsWith("Lab") ? "EDA: " : "ETA: ") + (alertOsdict()?.["/Lotus/Language/Conquest/MissionVariant_" + key] ?? key.split("_").pop());
 }
 
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
@@ -1078,10 +1084,11 @@ function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }
 // ---- Settings UI ----
 
 let alertOptionsCache: Record<TAlertField, [string, string][]>;
+let alertOptionsCacheHasOsdict = false; // built before the OS dictionary arrived: rebuild once it has
 
 function alertGetOptions(): Record<TAlertField, [string, string][]>
 {
-	if (alertOptionsCache)
+	if (alertOptionsCache && (alertOptionsCacheHasOsdict || !alertOsdict()))
 	{
 		return alertOptionsCache;
 	}
@@ -1105,6 +1112,7 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 		}
 		objectives.push(...boardObjectives.sort(byLabel));
 	}
+	alertOptionsCacheHasOsdict = !!alertOsdict();
 	alertOptionsCache = {
 		fissureVariant: Object.entries(alertFissureVariants),
 		era: Object.entries(fissureTiers),

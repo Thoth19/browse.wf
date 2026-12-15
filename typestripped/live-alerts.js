@@ -83,6 +83,11 @@ const alertArchimedeaTypes = {
     CT_LAB: { name: "Elite Deep Archimedea", completionPrefix: "labconquest-", variantPrefix: "LabConquest_" },
     CT_HEX: { name: "Elite Temporal Archimedea", completionPrefix: "hexconquest-", variantPrefix: "HexConquest_" },
 };
+// The OS dictionary arrives after the page starts (live.ts sets window.osdict); until then this is undefined. A bare
+// `osdict` would throw a ReferenceError instead.
+function alertOsdict() {
+    return window.osdict;
+}
 const alertConquestRiskLoc = { EMPBlackHole: "MagneticHounds" };
 const alertConquestVariableLoc = { DullBlades: "ComboCountChance", Undersupplied: "MaxAmmo" };
 // Options for a conquest field: every name the dictionary has under the prefix, keyed by world-state tag, plus any tag
@@ -90,7 +95,7 @@ const alertConquestVariableLoc = { DullBlades: "ComboCountChance", Undersupplied
 function alertConquestOptions(prefix, tagToLoc, current, label) {
     const locToTag = Object.fromEntries(Object.entries(tagToLoc).map(([tag, loc]) => [loc, tag]));
     const tags = new Set(current);
-    for (const key of Object.keys(osdict ?? {})) {
+    for (const key of Object.keys(alertOsdict() ?? {})) {
         if (key.startsWith(prefix) && !key.includes("_Desc")) {
             const loc = key.substring(prefix.length);
             tags.add(locToTag[loc] ?? loc);
@@ -99,14 +104,14 @@ function alertConquestOptions(prefix, tagToLoc, current, label) {
     return [...tags].map(tag => [tag, label(tag)]).sort((a, b) => a[1].localeCompare(b[1]));
 }
 function alertConquestRiskName(tag) {
-    return osdict?.["/Lotus/Language/Conquest/Condition_" + (alertConquestRiskLoc[tag] ?? tag)] ?? tag;
+    return alertOsdict()?.["/Lotus/Language/Conquest/Condition_" + (alertConquestRiskLoc[tag] ?? tag)] ?? tag;
 }
 function alertConquestVariableName(tag) {
-    return osdict?.["/Lotus/Language/Conquest/PersonalMod_" + (alertConquestVariableLoc[tag] ?? tag)] ?? tag;
+    return alertOsdict()?.["/Lotus/Language/Conquest/PersonalMod_" + (alertConquestVariableLoc[tag] ?? tag)] ?? tag;
 }
 // Deviations are keyed "LabConquest_X" / "HexConquest_X", as the same name can be a deviation in both.
 function alertConquestDeviationName(key) {
-    return (key.startsWith("Lab") ? "EDA: " : "ETA: ") + (osdict?.["/Lotus/Language/Conquest/MissionVariant_" + key] ?? key.split("_").pop());
+    return (key.startsWith("Lab") ? "EDA: " : "ETA: ") + (alertOsdict()?.["/Lotus/Language/Conquest/MissionVariant_" + key] ?? key.split("_").pop());
 }
 // Invasion rewards, filtered by group: a weapon's blueprint and its parts share one group, so a rule can ask for
 // "Karak Wraith" without listing every part. Each group names the item used for its label.
@@ -796,8 +801,9 @@ function renderAlertMatchesCard(open, completed) {
 }
 // ---- Settings UI ----
 let alertOptionsCache;
+let alertOptionsCacheHasOsdict = false; // built before the OS dictionary arrived: rebuild once it has
 function alertGetOptions() {
-    if (alertOptionsCache) {
+    if (alertOptionsCache && (alertOptionsCacheHasOsdict || !alertOsdict())) {
         return alertOptionsCache;
     }
     const byLabel = (a, b) => a[1].localeCompare(b[1]);
@@ -816,6 +822,7 @@ function alertGetOptions() {
         }
         objectives.push(...boardObjectives.sort(byLabel));
     }
+    alertOptionsCacheHasOsdict = !!alertOsdict();
     alertOptionsCache = {
         fissureVariant: Object.entries(alertFissureVariants),
         era: Object.entries(fissureTiers),
