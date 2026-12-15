@@ -1100,11 +1100,17 @@ function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }
 // ---- Settings UI ----
 
 let alertOptionsCache: Record<TAlertField, [string, string][]>;
-let alertOptionsCacheHasOsdict = false; // built before the OS dictionary arrived: rebuild once it has
+let alertOptionsCacheSources = ""; // which late-loading data the cache was built with: rebuild once more has arrived
+
+// The OS dictionary and tauNodes.js both arrive after the page starts, and both add options.
+function alertOptionsSources(): string
+{
+	return (alertOsdict() ? "osdict " : "") + ((window as any).tauNodes ? "tauNodes" : "");
+}
 
 function alertGetOptions(): Record<TAlertField, [string, string][]>
 {
-	if (alertOptionsCache && (alertOptionsCacheHasOsdict || !alertOsdict()))
+	if (alertOptionsCache && alertOptionsCacheSources == alertOptionsSources())
 	{
 		return alertOptionsCache;
 	}
@@ -1128,7 +1134,7 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 		}
 		objectives.push(...boardObjectives.sort(byLabel));
 	}
-	alertOptionsCacheHasOsdict = !!alertOsdict();
+	alertOptionsCacheSources = alertOptionsSources();
 	alertOptionsCache = {
 		fissureVariant: Object.entries(alertFissureVariants),
 		era: Object.entries(fissureTiers),
