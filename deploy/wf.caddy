@@ -1,0 +1,25 @@
+# Thoth19's fork of the browse.wf live page. Installed as /etc/caddy/sites.d/wf.caddy by tools/deploy-static.sh,
+# which fills in __DOMAIN__ and __CLOUDFLARE_IPS__ (from /etc/caddy/cloudflare-ips.caddy, kept current by the MMO's
+# mmo-cloudflare-ips). The main /etc/caddy/Caddyfile pulls it in with `import /etc/caddy/sites.d/*.caddy`.
+# Static files live in /srv/wf/current (a link to the live release in /srv/wf/releases).
+#
+# Access is gated by Cloudflare Access, which only applies to requests that come through Cloudflare: anything
+# reaching this server directly (bypassing the gate) is dropped. Certificates work like thoth19.com: Let's Encrypt
+# through Cloudflare's proxy (SSL/TLS "Full (strict)", "Always Use HTTPS" off).
+
+__DOMAIN__ {
+	@direct not remote_ip __CLOUDFLARE_IPS__
+	abort @direct
+
+	encode zstd gzip
+	root * /srv/wf/current
+	file_server
+
+	header {
+		# Script names carry ?lvN cache-busters, but the page itself changes with each deploy.
+		Cache-Control "no-cache"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+}

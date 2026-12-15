@@ -4,3 +4,6 @@ node_modules/
 EE
 Lotus
 warframe-public-export-plus
+
+# Static build for hosting (tools/build-static.sh)
+build/
