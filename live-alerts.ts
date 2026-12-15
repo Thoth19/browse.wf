@@ -510,8 +510,24 @@ function alertSupplementalNode(id: string): { name: string, systemName: string, 
 	return (window as any).tauNodes?.[id];
 }
 
+// Mission types the export data doesn't have yet (Tau's Mayhem, Racket, Harvest...) have internal names we can't know
+// until a fissure shows one, so they're also matched by the name tauNodes.js gives their node: "name:Mayhem".
+const ALERT_MISSION_NAME_PREFIX = "name:";
+
+// Mission names of supplemental nodes that no export mission type has, as [value, label] options.
+function alertSupplementalMissionOptions(): [string, string][]
+{
+	const known = new Set(Object.values(ExportMissionTypes).map(x => toTitleCase(dict[x.name] ?? "").toLowerCase()));
+	const names = new Set(Object.values((window as any).tauNodes ?? {}).map((x: any) => x.missionName as string));
+	return [...names].filter(x => !known.has(x.toLowerCase())).map(x => [ALERT_MISSION_NAME_PREFIX + x, x + " (Tau)"] as [string, string]);
+}
+
 function alertMissionTypeName(missionType: string): string
 {
+	if (missionType.startsWith(ALERT_MISSION_NAME_PREFIX))
+	{
+		return missionType.substring(ALERT_MISSION_NAME_PREFIX.length);
+	}
 	return toTitleCase(dict[ExportMissionTypes[missionType as TMissionType]?.name] ?? missionType.replace(/^MT_/, "").split("_").join(" "));
 }
 
@@ -546,7 +562,7 @@ function alertCollectEvents(): IAlertEvent[]
 				attrs: {
 					fissureVariant: [variant],
 					era: [fissure.Modifier],
-					missionType: [node?.missionType ?? fissure.MissionType],
+					missionType: [node?.missionType ?? fissure.MissionType, ...(extra ? [ALERT_MISSION_NAME_PREFIX + extra.missionName] : [])],
 					node: [fissure.Node],
 					faction: node ? [node.faction] : [], // unknown: passes deny lists, fails allow lists
 				},
@@ -1137,8 +1153,10 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 		vendor: Object.entries(alertVendors).map(([key, info]) => [key, alertVendorPeriodNames[info.period] + ": " + info.name] as [string, string]),
 		missionType: [
 			...Object.entries(ExportMissionTypes).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]),
-			// Mission types of fissures up right now that the export data doesn't have yet
-			...[...new Set((window.worldState?.ActiveMissions ?? []).map(x => x.MissionType).filter(x => x && !ExportMissionTypes[x as TMissionType]))]
+			// Tau mission types, by name (see ALERT_MISSION_NAME_PREFIX), always offered
+			...alertSupplementalMissionOptions(),
+			// Mission types of fissures up right now that the export data doesn't have yet and that aren't on a Tau node
+			...[...new Set((window.worldState?.ActiveMissions ?? []).filter(x => !alertSupplementalNode(x.Node)).map(x => x.MissionType).filter(x => x && !ExportMissionTypes[x as TMissionType]))]
 				.map(x => [x, alertMissionTypeName(x)] as [string, string]),
 		].sort(byLabel),
 		node: [
