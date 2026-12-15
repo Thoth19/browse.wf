@@ -149,8 +149,10 @@ function updateBountyCycleLocalised() {
             rows[i].querySelector(".challenge").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
             rows[i].querySelector(".challenge").innerHTML = "";
             rows[i].querySelector(".challenge").appendChild(span);
+            rows[i].setAttribute("data-alert-id", "bounty:" + window.bountyCycle.expiry + ":" + syndicateTag + ":" + i);
         }
     }
+    refreshAlertHighlights();
 }
 function updateBountyCycle() {
     window.refresh_bounty_cycle_at = undefined;
@@ -211,14 +213,26 @@ async function updateIncursionsLocalised() {
     for (let i = 0; i != elms.length; ++i) {
         const node = ExportRegions[window.incursions_today[i]];
         elms[i].innerHTML = "";
+        elms[i].setAttribute("data-alert-id", "incursion:" + window.incursions_expiry + ":" + i);
         const b = document.createElement("b");
-        b.textContent = toTitleCase(dict[node.missionName]);
+        const missionName = document.createElement("span");
+        missionName.textContent = toTitleCase(dict[node.missionName]);
+        missionName.setAttribute("data-alert-field", "missionType");
+        missionName.setAttribute("data-alert-value", node.missionType);
+        missionName.setAttribute("data-alert-node", window.incursions_today[i]);
+        b.appendChild(missionName);
         if (node.systemIndex != 21) {
-            b.textContent += " - " + toTitleCase(dict[ExportFactions[node.faction].name]);
+            b.append(" - ");
+            const factionName = document.createElement("span");
+            factionName.textContent = toTitleCase(dict[ExportFactions[node.faction].name]);
+            factionName.setAttribute("data-alert-field", "faction");
+            factionName.setAttribute("data-alert-value", node.faction);
+            b.appendChild(factionName);
         }
         elms[i].appendChild(b);
         elms[i].innerHTML += " (" + (100 + node.minEnemyLevel) + "-" + (100 + node.maxEnemyLevel) + ")" + " @ " + dict[node.name] + ", " + dict[node.systemName];
     }
+    refreshAlertHighlights();
 }
 function updateIncursions() {
     const today = Math.trunc(Date.now() / 86400000) * 86400;
@@ -449,16 +463,23 @@ async function updateSorties() {
     const tbody = document.createElement("tbody");
     for (const variant of sortie.Variants) {
         const tr = document.createElement("tr");
+        tr.setAttribute("data-alert-id", sortie._id.$oid);
         const th = document.createElement("th");
         th.textContent = toTitleCase(dict[ExportMissionTypes[variant.missionType].name]);
+        th.setAttribute("data-alert-field", "missionType");
+        th.setAttribute("data-alert-value", variant.missionType);
+        th.setAttribute("data-alert-node", variant.node);
         tr.appendChild(th);
         const td = document.createElement("td");
         td.textContent = sortieModifiers[variant.modifierType];
+        td.setAttribute("data-alert-field", "modifier");
+        td.setAttribute("data-alert-value", variant.modifierType);
         tr.appendChild(td);
         tbody.appendChild(tr);
     }
     document.getElementById("sortie-table").innerHTML = "";
     document.getElementById("sortie-table").appendChild(tbody);
+    refreshAlertHighlights();
     if (window.last_sortie && window.last_sortie != sortie._id.$oid && localStorage.getItem("live.notif.sortie")) {
         sendNotification("A new sortie is available.");
     }
@@ -708,16 +729,33 @@ const weaponChoices = [
     ["/Lotus/Language/Items/TennoSniperRifleName", "/Lotus/Language/Items/GrineerGooGunName", "/Lotus/Language/Items/AutoCrossBowName", "/Lotus/Language/Items/TnoRapierName", "/Lotus/Language/Items/CorpusPunchKickWeaponName"],
     ["/Lotus/Language/Items/RifleName", "/Lotus/Language/Items/PistolName", "/Lotus/Language/Items/LongSwordName", "/Lotus/Language/Items/HuntingBowName", "/Lotus/Language/Items/KunaiName"]
 ];
+const CIRCUIT_EPOCH = 1734307200 * 1000;
 function updateCircuitLocalised() {
-    const EPOCH = 1734307200 * 1000;
-    const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-    document.getElementById("circuit-frames").textContent = [...frameChoices[week % frameChoices.length]].map(x => dict[x]).join(" · ") + " ";
-    document.getElementById("circuit-weapons").textContent = [...weaponChoices[week % weaponChoices.length]].map(x => dict[x]).join(" · ") + " ";
+    const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+    setCircuitChoices("circuit-frames", "circuit-normal-" + week, frameChoices[week % frameChoices.length]);
+    setCircuitChoices("circuit-weapons", "circuit-hard-" + week, weaponChoices[week % weaponChoices.length]);
+    refreshAlertHighlights();
+}
+// Each choice is tagged so live-alerts.ts can highlight the rewards that keep the week out of your alert rules.
+function setCircuitChoices(id, alertId, choices) {
+    const elm = document.getElementById(id);
+    elm.parentElement.setAttribute("data-alert-id", alertId);
+    elm.innerHTML = "";
+    choices.forEach((choice, i) => {
+        if (i != 0) {
+            elm.append(" · ");
+        }
+        const span = document.createElement("span");
+        span.textContent = dict[choice];
+        span.setAttribute("data-alert-field", "circuitReward");
+        span.setAttribute("data-alert-value", choice);
+        elm.appendChild(span);
+    });
+    elm.append(" ");
 }
 function updateCircuit() {
-    const EPOCH = 1734307200 * 1000;
-    const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-    const weekStart = EPOCH + week * 604800000;
+    const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+    const weekStart = CIRCUIT_EPOCH + week * 604800000;
     const weekEnd = weekStart + 604800000;
     setDatum("circuit-header", "Weekly Missions", weekEnd);
     updateCircuitLocalised();
@@ -805,6 +843,13 @@ function toggleOidCompletion(oid) {
         arr.push(oid);
     }
     localStorage.setItem("oids_completed", JSON.stringify(arr));
+    // The same thing can have a checkbox in more than one place, e.g. in its own card and in the alert summary
+    document.querySelectorAll(".completion-check").forEach(a => {
+        if (a.getAttribute("data-oid") == oid) {
+            updateCompletionToggle(a);
+        }
+    });
+    refreshAlertHighlights();
 }
 function createCompletionToggle(oid) {
     let what = "completed";
@@ -813,14 +858,19 @@ function createCompletionToggle(oid) {
     }
     const a = document.createElement("a");
     a.className = "completion-check";
+    a.setAttribute("data-oid", oid);
+    a.setAttribute("data-what", what);
     a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-    const tooltip = addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
+    addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
     a.onclick = function () {
         toggleOidCompletion(oid);
-        a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-        tooltip.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what });
     };
     return a;
+}
+function updateCompletionToggle(a) {
+    const oid = a.getAttribute("data-oid");
+    a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
+    window.bootstrap.Tooltip.getInstance(a)?.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + a.getAttribute("data-what") });
 }
 async function updateInvasionsLocalised() {
     const tbody = document.createElement("tbody");
@@ -828,6 +878,7 @@ async function updateInvasionsLocalised() {
     window.num_invasions = 0;
     for (const invasion of window.invasions) {
         const tr = document.createElement("tr");
+        tr.setAttribute("data-alert-id", "invasion:" + invasion.id + ":" + invasion.ally);
         {
             const th = document.createElement("th");
             if (last_id != invasion.id) {
@@ -878,6 +929,7 @@ async function updateInvasionsLocalised() {
     document.getElementById("invasions-table").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
     document.getElementById("invasions-table").innerHTML = "";
     document.getElementById("invasions-table").appendChild(tbody);
+    refreshAlertHighlights();
 }
 function updateInvasions() {
     window.refresh_invasions_at = undefined;
@@ -908,9 +960,7 @@ const fissureTiers = {
     VoidT5: "Requiem",
     VoidT6: "Omnia",
 };
-const tauNodes_promise = loadScriptPromise("supplemental-data/tauNodes.js").catch(e => console.error(e));
 async function updateFissures() {
-    await tauNodes_promise;
     await dict_promise;
     await ExportRegions_promise;
     await ExportFactions_promise;
@@ -918,7 +968,8 @@ async function updateFissures() {
     const fissures = [];
     for (const fissure of window.worldState.ActiveMissions) {
         fissures.push({
-            Category: (fissure.Node.startsWith("TauNode") ? "tau-" : "") + (fissure.Hard ? "sp-fissures" : "fissures"),
+            Id: fissure._id.$oid,
+            Category: fissure.Hard ? "sp-fissures" : "fissures",
             Hard: fissure.Hard,
             Activation: fissure.Activation,
             Expiry: fissure.Expiry,
@@ -929,6 +980,7 @@ async function updateFissures() {
     }
     for (const fissure of window.worldState.VoidStorms) {
         fissures.push({
+            Id: fissure._id.$oid,
             Category: "rj-fissures",
             Hard: false,
             Activation: fissure.Activation,
@@ -943,8 +995,6 @@ async function updateFissures() {
         "fissures": document.createElement("tbody"),
         "sp-fissures": document.createElement("tbody"),
         "rj-fissures": document.createElement("tbody"),
-        "tau-fissures": document.createElement("tbody"),
-        "tau-sp-fissures": document.createElement("tbody"),
     };
     let last_tier = {};
     for (const fissure of fissures) {
@@ -953,31 +1003,24 @@ async function updateFissures() {
         }
         else if (Date.now() < fissure.Expiry.$date.$numberLong) {
             const tr = document.createElement("tr");
+            tr.setAttribute("data-alert-id", fissure.Id);
             const th = document.createElement("th");
-            if (fissure.Modifier != last_tier[fissure.Category]) {
+            if (fissure.Modifier != last_tier[fissure.Hard]) {
                 th.textContent = fissureTiers[fissure.Modifier] ?? fissure.Modifier;
-                last_tier[fissure.Category] = fissure.Modifier;
+                last_tier[fissure.Hard] = fissure.Modifier;
             }
             tr.appendChild(th);
             const td = document.createElement("td");
             const node = ExportRegions[fissure.Node];
             if (!node) {
-                // A node newer than the export data (e.g. right after an update adds a system): use tauNodes.js if it has
-                // it, else show what the world state says. Its mission type is the underlying one, which the game may show
-                // under another name (Tau's Harvest is MT_DEFENSE).
-                const extra = typeof tauNodes != "undefined" ? tauNodes[fissure.Node] : undefined;
+                // A node newer than the export data (e.g. right after an update adds a system): show what the world state
+                // says. Its mission type is the underlying one, which the game may show under another name.
                 const b = document.createElement("b");
-                b.textContent = extra ? extra.missionName : fissure.MissionType ? toTitleCase(dict[ExportMissionTypes[fissure.MissionType]?.name] ?? fissure.MissionType.replace(/^MT_/, "").split("_").join(" ")) : "?";
+                b.textContent = fissure.MissionType ? toTitleCase(dict[ExportMissionTypes[fissure.MissionType]?.name] ?? fissure.MissionType.replace(/^MT_/, "").split("_").join(" ")) : "?";
                 td.appendChild(b);
                 const span = document.createElement("span");
-                if (extra) {
-                    const baselvl = fissure.Hard ? 100 : 0;
-                    span.textContent = " (" + (extra.minEnemyLevel + baselvl) + "-" + (extra.maxEnemyLevel + baselvl) + ") - " + extra.faction + " @ " + extra.name + ", " + extra.systemName + " ";
-                }
-                else {
-                    span.textContent = " @ " + fissure.Node + " ";
-                    span.title = "This node isn't in browse.wf's data yet, so its name, faction and level are unknown, and the game may call the mission something else.";
-                }
+                span.textContent = " @ " + fissure.Node + " ";
+                span.title = "This node isn't in browse.wf's data yet, so its name, faction and level are unknown, and the game may call the mission something else.";
                 td.appendChild(span);
             }
             else {
@@ -1011,11 +1054,13 @@ async function updateFissures() {
     document.getElementById("sp-fissures-table").appendChild(tbody["sp-fissures"]);
     document.getElementById("rj-fissures-table").innerHTML = "";
     document.getElementById("rj-fissures-table").appendChild(tbody["rj-fissures"]);
-    document.getElementById("tau-fissures-table").innerHTML = "";
-    document.getElementById("tau-fissures-table").appendChild(tbody["tau-fissures"]);
-    document.getElementById("tau-sp-fissures-table").innerHTML = "";
-    document.getElementById("tau-sp-fissures-table").appendChild(tbody["tau-sp-fissures"]);
-    document.getElementById("tau-fissures-row").classList.toggle("d-none", tbody["tau-fissures"].children.length + tbody["tau-sp-fissures"].children.length == 0);
+    refreshAlertHighlights();
+}
+// Rows tagged with data-alert-id are highlighted by live-alerts.ts when they match an alert rule.
+function refreshAlertHighlights() {
+    if ("highlightAlertMatches" in window) {
+        window.highlightAlertMatches();
+    }
 }
 function conquestRiskTagToLoc(tag) {
     if (tag == "EMPBlackHole") {

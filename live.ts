@@ -133,6 +133,8 @@ declare global {
 		incursions_expiry: number;
 
 		refresh_weekly_at: number;
+		refresh_rotating_vendors_at: number;
+		refresh_daily_vendors_at: number;
 
 		worldState: {
 			Events: any[];
@@ -399,8 +401,10 @@ function updateBountyCycleLocalised()
 			rows[i].querySelector(".challenge").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
 			rows[i].querySelector(".challenge").innerHTML = "";
 			rows[i].querySelector(".challenge").appendChild(span);
+			rows[i].setAttribute("data-alert-id", "bounty:" + window.bountyCycle.expiry + ":" + syndicateTag + ":" + i);
 		}
 	}
+	refreshAlertHighlights();
 }
 
 function updateBountyCycle()
@@ -478,15 +482,27 @@ async function updateIncursionsLocalised()
 	{
 		const node = ExportRegions[window.incursions_today[i]];
 		elms[i].innerHTML = "";
+		elms[i].setAttribute("data-alert-id", "incursion:" + window.incursions_expiry + ":" + i);
 		const b = document.createElement("b");
-		b.textContent = toTitleCase(dict[node.missionName]);
+		const missionName = document.createElement("span");
+		missionName.textContent = toTitleCase(dict[node.missionName]);
+		missionName.setAttribute("data-alert-field", "missionType");
+		missionName.setAttribute("data-alert-value", node.missionType);
+		missionName.setAttribute("data-alert-node", window.incursions_today[i]);
+		b.appendChild(missionName);
 		if (node.systemIndex != 21)
 		{
-			b.textContent += " - " + toTitleCase(dict[ExportFactions[node.faction].name]);
+			b.append(" - ");
+			const factionName = document.createElement("span");
+			factionName.textContent = toTitleCase(dict[ExportFactions[node.faction].name]);
+			factionName.setAttribute("data-alert-field", "faction");
+			factionName.setAttribute("data-alert-value", node.faction);
+			b.appendChild(factionName);
 		}
 		elms[i].appendChild(b);
 		elms[i].innerHTML += " (" + (100 + node.minEnemyLevel) + "-" + (100 + node.maxEnemyLevel) + ")" + " @ " + dict[node.name] + ", " + dict[node.systemName];
 	}
+	refreshAlertHighlights();
 }
 
 function updateIncursions()
@@ -519,7 +535,7 @@ function updateWeekly()
 		}
 		if (localStorage.getItem("live.notif.teshin"))
 		{
-			weekly_notifications_subscribed_to.push("Vendors");
+			weekly_notifications_subscribed_to.push("Weekly Vendors");
 		}
 		if (localStorage.getItem("live.notif.circuit"))
 		{
@@ -784,16 +800,23 @@ async function updateSorties()
 	for (const variant of sortie.Variants)
 	{
 		const tr = document.createElement("tr");
+		tr.setAttribute("data-alert-id", sortie._id.$oid);
 		const th = document.createElement("th");
 		th.textContent = toTitleCase(dict[ExportMissionTypes[variant.missionType].name]);
+		th.setAttribute("data-alert-field", "missionType");
+		th.setAttribute("data-alert-value", variant.missionType);
+		th.setAttribute("data-alert-node", variant.node);
 		tr.appendChild(th);
 		const td = document.createElement("td");
 		td.textContent = sortieModifiers[variant.modifierType];
+		td.setAttribute("data-alert-field", "modifier");
+		td.setAttribute("data-alert-value", variant.modifierType);
 		tr.appendChild(td);
 		tbody.appendChild(tr);
 	}
 	document.getElementById("sortie-table").innerHTML = "";
 	document.getElementById("sortie-table").appendChild(tbody);
+	refreshAlertHighlights();
 	if (window.last_sortie && window.last_sortie != sortie._id.$oid && localStorage.getItem("live.notif.sortie"))
 	{
 		sendNotification("A new sortie is available.");
@@ -1049,13 +1072,139 @@ async function updateGoals()
 	}
 }
 
+// Daily standing caps, which reset at 00:00 UTC. Syndicates that share a cap are one row. Starred rows stay on top and
+// are highlighted until ticked; the rest are folded away.
+const standingCaps: [string, string[]][] = [
+	["NORMAL", [
+		"/Lotus/Language/Syndicates/SteelMeridianName",
+		"/Lotus/Language/Syndicates/ArbitersName",
+		"/Lotus/Language/Syndicates/CephalonSudaName",
+		"/Lotus/Language/Syndicates/PerrinSequenceName",
+		"/Lotus/Language/Syndicates/RedVeilName",
+		"/Lotus/Language/Syndicates/NewLokaName",
+	]],
+	["PVP", ["/Lotus/Language/Syndicates/ConclaveName"]],
+	["LIBRARY", ["/Lotus/Language/Syndicates/LibraryTitle"]],
+	["CETUS", ["/Lotus/Language/Syndicates/CetusName"]],
+	["QUILLS", ["/Lotus/Language/Syndicates/QuillsName"]],
+	["SOLARIS", ["/Lotus/Language/Syndicates/SolarisSecretName"]],
+	["VOX", ["/Lotus/Language/Syndicates/VoxSolName"]],
+	["VENTKIDS", ["/Lotus/Language/Syndicates/VentkidsName"]],
+	["ENTRATI", ["/Lotus/Language/InfestedMicroplanet/EntratiSyndicateName"]],
+	["NECRALOID", ["/Lotus/Language/InfestedMicroplanet/NecraloidSyndicateName"]],
+	["ZARIMAN", ["/Lotus/Language/Syndicates/ZarimanName"]],
+	["CAVIA", ["/Lotus/Language/EntratiLab/EntratiGeneral/EntratiLabSyndicateName"]],
+	["HEX", ["/Lotus/Language/1999/MessengerHexName"]],
+	["KAHL", ["/Lotus/Language/Syndicates/KahlSyndicateName"]],
+	["NIGHTCAP", ["/Lotus/Language/NokkoColony/NokkoVendorName"]],
+	// Tau syndicates are newer than the export data, so their names are plain text for now.
+	["FORNAX", ["Fornax Alliance"]],
+	["GLAIVE", ["Cleaving Glaive"]],
+];
+
+function getStarredStandingCaps(): string[]
+{
+	try
+	{
+		return JSON.parse(localStorage.getItem("live.standing.starred")) ?? [];
+	}
+	catch (e)
+	{
+		return [];
+	}
+}
+
+function renderStanding(): void
+{
+	const day = Math.trunc(Date.now() / 86400000);
+	const dayEnd = (day + 1) * 86400000;
+	setDatum("standing-header", "Daily Standing", dayEnd);
+	const starred = getStarredStandingCaps();
+	const body = document.getElementById("standing-body");
+	body.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+	const othersWasOpen = body.querySelector("details")?.open ?? false;
+	body.innerHTML = "";
+	const others = document.createElement("details");
+	others.open = othersWasOpen;
+	const summary = document.createElement("summary");
+	summary.className = "small text-secondary";
+	others.appendChild(summary);
+	let numOthers = 0;
+	for (const [bin, names] of standingCaps)
+	{
+		const isStarred = starred.includes(bin);
+		const oid = "standing-" + bin + "-" + day;
+		const row = document.createElement("p");
+		row.className = "mb-1";
+		const star = document.createElement("a");
+		star.className = "standing-star";
+		star.textContent = isStarred ? "★" : "☆";
+		addTooltip(star, isStarred ? "Unstar (fold away)" : "Star (keep on top & highlight until capped)");
+		star.onclick = function()
+		{
+			const list = getStarredStandingCaps().filter(x => x != bin);
+			if (!isStarred)
+			{
+				list.push(bin);
+			}
+			localStorage.setItem("live.standing.starred", JSON.stringify(list));
+			renderStanding();
+		};
+		const label = document.createElement("span");
+		label.textContent = " " + names.map(x => dict[x] ?? x).join(" · ") + " ";
+		if (isStarred && !isOidMarkedAsCompleted(oid))
+		{
+			label.className = "fw-bold text-warning";
+		}
+		else if (isOidMarkedAsCompleted(oid))
+		{
+			label.className = "text-secondary";
+		}
+		const check = createCompletionToggle(oid);
+		check.addEventListener("click", renderStanding);
+		row.append(star, label, check);
+		if (isStarred)
+		{
+			body.appendChild(row);
+		}
+		else
+		{
+			others.appendChild(row);
+			++numOthers;
+		}
+	}
+	summary.textContent = numOthers + " other" + (numOthers == 1 ? "" : "s");
+	if (numOthers != 0)
+	{
+		body.appendChild(others);
+	}
+	if (starred.length == 0)
+	{
+		body.insertBefore(Object.assign(document.createElement("p"), { className: "small text-secondary mb-1", textContent: "Star the syndicates you care about to keep them on top." }), body.firstChild);
+	}
+}
+
+function updateStanding(): void
+{
+	renderStanding();
+	setTimeout(updateStanding, (Math.trunc(Date.now() / 86400000) + 1) * 86400000 - Date.now());
+}
+
+function setCompletionCheck(id: string, oid: string): void
+{
+	const elm = document.getElementById(id);
+	elm.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+	elm.innerHTML = "";
+	elm.appendChild(createCompletionToggle(oid));
+}
+
 function updateTeshin()
 {
 	const EPOCH = 1736121600 * 1000;
 	const week = Math.trunc((Date.now() - EPOCH) / 604800000);
 	const weekStart = EPOCH + week * 604800000;
 	const weekEnd = weekStart + 604800000;
-	setDatum("vendors-header", "Vendors", weekEnd);
+	setDatum("vendors-header", "Weekly Vendors", weekEnd);
 
 	document.getElementById("teshin-offer").textContent = [
 		"Umbra Forma Blueprint",
@@ -1067,17 +1216,51 @@ function updateTeshin()
 		"Rifle Riven Mod",
 		"Shotgun Riven Mod"
 	][week % 8];
-	document.getElementById("teshin-check").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
-	document.getElementById("teshin-check").innerHTML = "";
-	document.getElementById("teshin-check").appendChild(createCompletionToggle("teshin" + week));
-
-	document.getElementById("ironwake-check").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
-	document.getElementById("ironwake-check").innerHTML = "";
-	document.getElementById("ironwake-check").appendChild(createCompletionToggle("ironwake" + week));
+	for (const name of ["teshin", "ironwake", "bird3shard", "yontakuva", "acrithiskuva"])
+	{
+		setCompletionCheck(name + "-check", name + week);
+	}
 
 	setTimeout(updateTeshin, weekEnd - Date.now());
 }
 updateTeshin();
+dicts_promise.then(updateStanding);
+
+// Some vendors restock every 8 hours, at 00:00, 08:00 and 16:00 UTC.
+function updateRotatingVendors(): void
+{
+	const CYCLE = 8 * 3600_000;
+	const cycle = Math.trunc(Date.now() / CYCLE);
+	const cycleEnd = (cycle + 1) * CYCLE;
+	if (window.refresh_rotating_vendors_at && localStorage.getItem("live.notif.rotatingvendors"))
+	{
+		sendNotification("8-hour vendors restocked: Archimedean Yonta, Garvon.");
+	}
+	window.refresh_rotating_vendors_at = cycleEnd;
+	setDatum("rotating-vendors-header", "8-Hour Vendors", cycleEnd);
+	for (const name of ["yonta", "garvon"])
+	{
+		setCompletionCheck(name + "-check", name + "8h" + cycle);
+	}
+	setTimeout(updateRotatingVendors, cycleEnd - Date.now());
+}
+updateRotatingVendors();
+
+// Daily vendor offers reset at 00:00 UTC.
+function updateDailyVendors(): void
+{
+	const day = Math.trunc(Date.now() / 86400000);
+	const dayEnd = (day + 1) * 86400000;
+	if (window.refresh_daily_vendors_at && localStorage.getItem("live.notif.dailyvendors"))
+	{
+		sendNotification("Daily vendors restocked: Acrithis.");
+	}
+	window.refresh_daily_vendors_at = dayEnd;
+	setDatum("daily-vendors-header", "Daily Vendors", dayEnd);
+	setCompletionCheck("acrithisdaily-check", "acrithisdaily" + day);
+	setTimeout(updateDailyVendors, dayEnd - Date.now());
+}
+updateDailyVendors();
 
 const frameChoices = [
 	["/Lotus/Language/Suits/InfestationName", "/Lotus/Language/Suits/BardName", "/Lotus/Language/Suits/PriestName"],
@@ -1105,19 +1288,41 @@ const weaponChoices = [
 	["/Lotus/Language/Items/RifleName", "/Lotus/Language/Items/PistolName", "/Lotus/Language/Items/LongSwordName", "/Lotus/Language/Items/HuntingBowName", "/Lotus/Language/Items/KunaiName"]
 ];
 
+const CIRCUIT_EPOCH = 1734307200 * 1000;
+
 function updateCircuitLocalised()
 {
-	const EPOCH = 1734307200 * 1000;
-	const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-	document.getElementById("circuit-frames").textContent = [...frameChoices[week % frameChoices.length]].map(x => dict[x]).join(" · ") + " ";
-	document.getElementById("circuit-weapons").textContent = [...weaponChoices[week % weaponChoices.length]].map(x => dict[x]).join(" · ") + " ";
+	const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+	setCircuitChoices("circuit-frames", "circuit-normal-" + week, frameChoices[week % frameChoices.length]);
+	setCircuitChoices("circuit-weapons", "circuit-hard-" + week, weaponChoices[week % weaponChoices.length]);
+	refreshAlertHighlights();
+}
+
+// Each choice is tagged so live-alerts.ts can highlight the rewards that keep the week out of your alert rules.
+function setCircuitChoices(id: string, alertId: string, choices: string[]): void
+{
+	const elm = document.getElementById(id);
+	elm.parentElement.setAttribute("data-alert-id", alertId);
+	elm.innerHTML = "";
+	choices.forEach((choice, i) =>
+	{
+		if (i != 0)
+		{
+			elm.append(" · ");
+		}
+		const span = document.createElement("span");
+		span.textContent = dict[choice];
+		span.setAttribute("data-alert-field", "circuitReward");
+		span.setAttribute("data-alert-value", choice);
+		elm.appendChild(span);
+	});
+	elm.append(" ");
 }
 
 function updateCircuit()
 {
-	const EPOCH = 1734307200 * 1000;
-	const week = Math.trunc((Date.now() - EPOCH) / 604800000);
-	const weekStart = EPOCH + week * 604800000;
+	const week = Math.trunc((Date.now() - CIRCUIT_EPOCH) / 604800000);
+	const weekStart = CIRCUIT_EPOCH + week * 604800000;
 	const weekEnd = weekStart + 604800000;
 	setDatum("circuit-header", "Weekly Missions", weekEnd);
 	updateCircuitLocalised();
@@ -1231,6 +1436,15 @@ function toggleOidCompletion(oid: string): void
 		arr.push(oid);
 	}
 	localStorage.setItem("oids_completed", JSON.stringify(arr));
+	// The same thing can have a checkbox in more than one place, e.g. in its own card and in the alert summary
+	document.querySelectorAll<HTMLAnchorElement>(".completion-check").forEach(a =>
+	{
+		if (a.getAttribute("data-oid") == oid)
+		{
+			updateCompletionToggle(a);
+		}
+	});
+	refreshAlertHighlights();
 }
 
 function createCompletionToggle(oid: string): HTMLAnchorElement
@@ -1243,15 +1457,22 @@ function createCompletionToggle(oid: string): HTMLAnchorElement
 
 	const a = document.createElement("a");
 	a.className = "completion-check";
+	a.setAttribute("data-oid", oid);
+	a.setAttribute("data-what", what);
 	a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-	const tooltip = addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
+	addTooltip(a, (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what);
 	a.onclick = function()
 	{
 		toggleOidCompletion(oid);
-		a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
-		tooltip.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + what });
 	};
 	return a;
+}
+
+function updateCompletionToggle(a: HTMLAnchorElement): void
+{
+	const oid = a.getAttribute("data-oid");
+	a.textContent = isOidMarkedAsCompleted(oid) ? "🗹" : "☐";
+	window.bootstrap.Tooltip.getInstance(a)?.setContent({ ".tooltip-inner": (isOidMarkedAsCompleted(oid) ? "Unmark as " : "Mark as ") + a.getAttribute("data-what") });
 }
 
 async function updateInvasionsLocalised()
@@ -1262,6 +1483,7 @@ async function updateInvasionsLocalised()
 	for (const invasion of window.invasions)
 	{
 		const tr = document.createElement("tr");
+		tr.setAttribute("data-alert-id", "invasion:" + invasion.id + ":" + invasion.ally);
 		{
 			const th = document.createElement("th");
 			if (last_id != invasion.id)
@@ -1316,6 +1538,7 @@ async function updateInvasionsLocalised()
 	document.getElementById("invasions-table").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
 	document.getElementById("invasions-table").innerHTML = "";
 	document.getElementById("invasions-table").appendChild(tbody);
+	refreshAlertHighlights();
 }
 
 function updateInvasions()
@@ -1372,6 +1595,7 @@ async function updateFissures()
 	for (const fissure of window.worldState.ActiveMissions)
 	{
 		fissures.push({
+			Id: fissure._id.$oid,
 			Category: (fissure.Node.startsWith("TauNode") ? "tau-" : "") + (fissure.Hard ? "sp-fissures" : "fissures"),
 			Hard: fissure.Hard,
 			Activation: fissure.Activation,
@@ -1384,6 +1608,7 @@ async function updateFissures()
 	for (const fissure of window.worldState.VoidStorms)
 	{
 		fissures.push({
+			Id: fissure._id.$oid,
 			Category: "rj-fissures",
 			Hard: false,
 			Activation: fissure.Activation,
@@ -1412,6 +1637,7 @@ async function updateFissures()
 		else if (Date.now() < fissure.Expiry.$date.$numberLong)
 		{
 			const tr = document.createElement("tr");
+			tr.setAttribute("data-alert-id", fissure.Id);
 			const th = document.createElement("th");
 			if (fissure.Modifier != last_tier[fissure.Category])
 			{
@@ -1483,6 +1709,16 @@ async function updateFissures()
 	document.getElementById("tau-sp-fissures-table").innerHTML = "";
 	document.getElementById("tau-sp-fissures-table").appendChild(tbody["tau-sp-fissures"]);
 	document.getElementById("tau-fissures-row").classList.toggle("d-none", tbody["tau-fissures"].children.length + tbody["tau-sp-fissures"].children.length == 0);
+	refreshAlertHighlights();
+}
+
+// Rows tagged with data-alert-id are highlighted by live-alerts.ts when they match an alert rule.
+function refreshAlertHighlights(): void
+{
+	if ("highlightAlertMatches" in window)
+	{
+		(window as any).highlightAlertMatches();
+	}
 }
 
 function conquestRiskTagToLoc(tag)
