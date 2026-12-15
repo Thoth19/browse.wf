@@ -454,7 +454,7 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv10"></script>
+	<script src="typestripped/live.js?lv11"></script>
 	<script src="typestripped/live-alerts.js?lv13"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
 </body>
