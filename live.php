@@ -21,7 +21,9 @@
 		body.layout-editing .layout-hide-toggle { display: inline }
 		.layout-hidden { display: none !important }
 		body.layout-editing .layout-hidden { display: block !important; opacity: .4 }
-		body.layout-editing [data-layout-key] { outline: 1px dashed var(--bs-secondary); cursor: move }
+		body.layout-editing [data-layout-key] { outline: 1px dashed var(--bs-secondary) }
+		body.layout-editing .layout-handle { cursor: grab; touch-action: none; user-select: none }
+		body:has(.layout-dragging), body:has(.layout-dragging) * { cursor: grabbing !important; user-select: none }
 		body.layout-editing .layout-column { min-height: 4rem }
 		.layout-dragging { opacity: .5 }
 	</style>
@@ -384,6 +386,6 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="typestripped/live.js?lv1"></script>
-	<script src="typestripped/live-layout.js?lv2"></script>
+	<script src="typestripped/live-layout.js?lv3"></script>
 </body>
 </html>
