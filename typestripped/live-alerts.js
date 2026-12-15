@@ -813,9 +813,13 @@ function renderAlertMatchesCard(open, completed) {
 }
 // ---- Settings UI ----
 let alertOptionsCache;
-let alertOptionsCacheHasOsdict = false; // built before the OS dictionary arrived: rebuild once it has
+let alertOptionsCacheSources = ""; // which late-loading data the cache was built with: rebuild once more has arrived
+// The OS dictionary and tauNodes.js both arrive after the page starts, and both add options.
+function alertOptionsSources() {
+    return (alertOsdict() ? "osdict " : "") + (window.tauNodes ? "tauNodes" : "");
+}
 function alertGetOptions() {
-    if (alertOptionsCache && (alertOptionsCacheHasOsdict || !alertOsdict())) {
+    if (alertOptionsCache && alertOptionsCacheSources == alertOptionsSources()) {
         return alertOptionsCache;
     }
     const byLabel = (a, b) => a[1].localeCompare(b[1]);
@@ -834,7 +838,7 @@ function alertGetOptions() {
         }
         objectives.push(...boardObjectives.sort(byLabel));
     }
-    alertOptionsCacheHasOsdict = !!alertOsdict();
+    alertOptionsCacheSources = alertOptionsSources();
     alertOptionsCache = {
         fissureVariant: Object.entries(alertFissureVariants),
         era: Object.entries(fissureTiers),
