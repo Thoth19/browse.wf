@@ -84,14 +84,45 @@ function layoutSave() {
 // Before the edit controls are made, so the hide toggles start out showing the right state.
 layoutApply();
 // ---- Edit mode ----
+// Dragging uses pointer events rather than the browser's drag & drop: during a native drag the page can't scroll with
+// the wheel (the OS owns the mouse until it's released), and it doesn't work with touch. A card is dragged by its
+// header.
 let layoutDragged;
+let layoutPointer = { x: 0, y: 0 };
 function layoutSetEditing(editing) {
     document.body.classList.toggle("layout-editing", editing);
     document.getElementById("layout-edit-button").textContent = editing ? "Done" : "Edit layout";
     document.getElementById("layout-reset-button").classList.toggle("d-none", !editing);
     document.getElementById("layout-copy-button").classList.toggle("d-none", !editing);
-    for (const { card } of layoutCards) {
-        card.draggable = editing;
+}
+// Put the dragged card where the pointer is: before or after the card under it, or at the end of an empty column.
+function layoutMoveToPointer() {
+    for (const el of document.elementsFromPoint(layoutPointer.x, layoutPointer.y)) {
+        if (el == layoutDragged || layoutDragged.contains(el)) {
+            continue;
+        }
+        const target = el.closest("[data-layout-key]");
+        if (target && target != layoutDragged && !layoutDragged.contains(target)) {
+            const rect = target.getBoundingClientRect();
+            const before = layoutPointer.y < rect.top + rect.height / 2;
+            if (before ? target.previousElementSibling != layoutDragged : target.nextElementSibling != layoutDragged) {
+                target.parentElement.insertBefore(layoutDragged, before ? target : target.nextSibling);
+            }
+            return;
+        }
+        if (el.dataset.layoutColumn) {
+            if (el.lastElementChild != layoutDragged) {
+                el.appendChild(layoutDragged);
+            }
+            return;
+        }
+    }
+}
+function layoutEndDrag() {
+    if (layoutDragged) {
+        layoutDragged.classList.remove("layout-dragging");
+        layoutDragged = undefined;
+        layoutSave();
     }
 }
 for (const { key, card } of layoutCards) {
@@ -108,67 +139,54 @@ for (const { key, card } of layoutCards) {
         card.classList.toggle("layout-hidden");
         refresh();
     };
-    card.querySelector(":scope > .card-header [data-collapse-toggle]").parentElement.appendChild(hide);
-    card.addEventListener("dragstart", e => {
-        layoutDragged = card;
-        layoutStartAutoScroll();
-        card.classList.add("layout-dragging");
-        e.dataTransfer.effectAllowed = "move";
-    });
-    card.addEventListener("dragend", () => {
-        card.classList.remove("layout-dragging");
-        layoutDragged = undefined;
-        layoutSave();
-    });
-    card.addEventListener("dragover", e => {
-        if (!layoutDragged || layoutDragged == card) {
+    const header = card.querySelector(":scope > .card-header");
+    header.querySelector("[data-collapse-toggle]").parentElement.appendChild(hide);
+    header.classList.add("layout-handle");
+    header.addEventListener("pointerdown", e => {
+        if (!document.body.classList.contains("layout-editing") || e.button != 0 || e.target.closest("a, button, input, [data-collapse-toggle]")) {
             return;
         }
         e.preventDefault();
-        const rect = card.getBoundingClientRect();
-        card.parentElement.insertBefore(layoutDragged, e.clientY < rect.top + rect.height / 2 ? card : card.nextSibling);
+        header.setPointerCapture?.(e.pointerId);
+        layoutDragged = card;
+        layoutPointer = { x: e.clientX, y: e.clientY };
+        card.classList.add("layout-dragging");
+        layoutStartAutoScroll();
     });
+    header.addEventListener("pointermove", e => {
+        if (layoutDragged == card) {
+            layoutPointer = { x: e.clientX, y: e.clientY };
+            layoutMoveToPointer();
+        }
+    });
+    header.addEventListener("pointerup", layoutEndDrag);
+    header.addEventListener("pointercancel", layoutEndDrag);
     refresh();
 }
-// While dragging, holding the card near the top or bottom of the window scrolls the page (browsers don't scroll on
-// their own during a drag, and the wheel doesn't work then either). Faster the closer it is to the edge.
-const LAYOUT_SCROLL_EDGE = 100;
-let layoutScrollSpeed = 0;
-document.addEventListener("dragover", e => {
-    if (!layoutDragged) {
-        return;
-    }
-    if (e.clientY < LAYOUT_SCROLL_EDGE) {
-        layoutScrollSpeed = -(LAYOUT_SCROLL_EDGE - e.clientY) / 4;
-    }
-    else if (e.clientY > window.innerHeight - LAYOUT_SCROLL_EDGE) {
-        layoutScrollSpeed = (e.clientY - (window.innerHeight - LAYOUT_SCROLL_EDGE)) / 4;
-    }
-    else {
-        layoutScrollSpeed = 0;
+// Scrolling (wheel or auto-scroll) moves the page under a pointer that's standing still, so re-place the card.
+window.addEventListener("scroll", () => {
+    if (layoutDragged) {
+        layoutMoveToPointer();
     }
 });
+// While dragging, holding the card near the top or bottom of the window also scrolls the page, faster the closer it
+// is to the edge.
+const LAYOUT_SCROLL_EDGE = 100;
 function layoutStartAutoScroll() {
-    layoutScrollSpeed = 0;
     const step = () => {
         if (!layoutDragged) {
             return;
         }
-        if (layoutScrollSpeed) {
-            window.scrollBy(0, layoutScrollSpeed);
+        const y = layoutPointer.y;
+        const speed = y < LAYOUT_SCROLL_EDGE ? -(LAYOUT_SCROLL_EDGE - y) / 4
+            : y > window.innerHeight - LAYOUT_SCROLL_EDGE ? (y - (window.innerHeight - LAYOUT_SCROLL_EDGE)) / 4
+                : 0;
+        if (speed) {
+            window.scrollBy(0, speed);
         }
         requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
-}
-// Dropping on the empty part of a column puts the card at its end.
-for (const column of layoutColumns.values()) {
-    column.addEventListener("dragover", e => {
-        if (layoutDragged && e.target == column) {
-            e.preventDefault();
-            column.appendChild(layoutDragged);
-        }
-    });
 }
 {
     const bar = document.createElement("div");
