@@ -27,6 +27,9 @@ const TOKEN = process.env.TELEGRAM_BOT_TOKEN || "";
 const ACCESS_TEAM_DOMAIN = process.env.ACCESS_TEAM_DOMAIN || "";
 const ACCESS_AUD = process.env.ACCESS_AUD || "";
 const SITE_URL = process.env.SITE_URL || "https://wf.thoth19.com/";
+// TELEGRAM_POLL=0: send only, never read the bot's messages. For a bot another program already reads (Telegram lets only
+// one reader poll): linked chats keep working, but linking a new chat and /stop need polling back on for a while.
+const TELEGRAM_POLL = process.env.TELEGRAM_POLL != "0";
 const TELEGRAM_API = process.env.TELEGRAM_API || "https://api.telegram.org"; // overridable for tests
 const DEV_EMAIL = !ACCESS_AUD && process.env.DEV_EMAIL; // local testing only: never applies once Access is configured
 const SYNCED_KEYS = ["live.alerts.config", "live.alerts.sent", "oids_completed", "live.standing.starred"];
@@ -143,6 +146,11 @@ async function pollTelegram()
 			{
 				botUsername = (await tg("getMe")).username;
 				log("bot @" + botUsername);
+			}
+			if (!TELEGRAM_POLL)
+			{
+				log("TELEGRAM_POLL=0: sending only, not reading the bot's messages");
+				return;
 			}
 			const updates = await tg("getUpdates", { offset, timeout: 50, allowed_updates: ["message"] });
 			for (const u of updates)
