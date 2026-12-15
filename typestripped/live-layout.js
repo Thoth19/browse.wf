@@ -4,6 +4,9 @@
 // A card is identified by its collapse key (data-collapse-toggle); a column by the key of the card that's first in
 // it by default. Cards the saved layout doesn't mention (e.g. ones added after it was saved) stay in their default
 // column, after the ones it places.
+//
+// A site can ship a starting layout as window.liveDefaultLayout (same shape as "Copy layout" gives); a browser's own
+// saved layout takes precedence, and "Reset layout" goes back to it.
 const LAYOUT_KEY = "live.layout";
 const LAYOUT_HIDDEN_KEY = "live.layout.hidden";
 function layoutFindCards() {
@@ -37,11 +40,20 @@ function layoutLoad(key, fallback) {
         return fallback;
     }
 }
+function layoutDefault() {
+    return window.liveDefaultLayout ?? {};
+}
+function layoutSavedOrder() {
+    return layoutLoad(LAYOUT_KEY, undefined) ?? layoutDefault().layout ?? {};
+}
+function layoutHidden() {
+    return layoutLoad(LAYOUT_HIDDEN_KEY, undefined) ?? layoutDefault().hidden ?? [];
+}
 function layoutCard(key) {
     return layoutCards.find(x => x.key == key)?.card;
 }
 function layoutApply() {
-    const saved = layoutLoad(LAYOUT_KEY, {});
+    const saved = layoutSavedOrder();
     const placed = new Set(Object.values(saved).flat());
     for (const [columnKey, column] of layoutColumns) {
         const keys = saved[columnKey];
@@ -57,7 +69,7 @@ function layoutApply() {
         }
         marker.remove();
     }
-    const hidden = layoutLoad(LAYOUT_HIDDEN_KEY, []);
+    const hidden = layoutHidden();
     for (const { key, card } of layoutCards) {
         card.classList.toggle("layout-hidden", hidden.includes(key));
     }
@@ -69,12 +81,15 @@ function layoutSave() {
     }
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(saved));
 }
+// Before the edit controls are made, so the hide toggles start out showing the right state.
+layoutApply();
 // ---- Edit mode ----
 let layoutDragged;
 function layoutSetEditing(editing) {
     document.body.classList.toggle("layout-editing", editing);
     document.getElementById("layout-edit-button").textContent = editing ? "Done" : "Edit layout";
     document.getElementById("layout-reset-button").classList.toggle("d-none", !editing);
+    document.getElementById("layout-copy-button").classList.toggle("d-none", !editing);
     for (const { card } of layoutCards) {
         card.draggable = editing;
     }
@@ -85,7 +100,7 @@ for (const { key, card } of layoutCards) {
     hide.title = "Show or hide this card";
     const refresh = () => { hide.textContent = card.classList.contains("layout-hidden") ? "🙈" : "👁"; };
     hide.onclick = () => {
-        const hidden = layoutLoad(LAYOUT_HIDDEN_KEY, []).filter(x => x != key);
+        const hidden = layoutHidden().filter(x => x != key);
         if (!card.classList.contains("layout-hidden")) {
             hidden.push(key);
         }
@@ -96,6 +111,7 @@ for (const { key, card } of layoutCards) {
     card.querySelector(":scope > .card-header [data-collapse-toggle]").parentElement.appendChild(hide);
     card.addEventListener("dragstart", e => {
         layoutDragged = card;
+        layoutStartAutoScroll();
         card.classList.add("layout-dragging");
         e.dataTransfer.effectAllowed = "move";
     });
@@ -113,6 +129,37 @@ for (const { key, card } of layoutCards) {
         card.parentElement.insertBefore(layoutDragged, e.clientY < rect.top + rect.height / 2 ? card : card.nextSibling);
     });
     refresh();
+}
+// While dragging, holding the card near the top or bottom of the window scrolls the page (browsers don't scroll on
+// their own during a drag, and the wheel doesn't work then either). Faster the closer it is to the edge.
+const LAYOUT_SCROLL_EDGE = 100;
+let layoutScrollSpeed = 0;
+document.addEventListener("dragover", e => {
+    if (!layoutDragged) {
+        return;
+    }
+    if (e.clientY < LAYOUT_SCROLL_EDGE) {
+        layoutScrollSpeed = -(LAYOUT_SCROLL_EDGE - e.clientY) / 4;
+    }
+    else if (e.clientY > window.innerHeight - LAYOUT_SCROLL_EDGE) {
+        layoutScrollSpeed = (e.clientY - (window.innerHeight - LAYOUT_SCROLL_EDGE)) / 4;
+    }
+    else {
+        layoutScrollSpeed = 0;
+    }
+});
+function layoutStartAutoScroll() {
+    layoutScrollSpeed = 0;
+    const step = () => {
+        if (!layoutDragged) {
+            return;
+        }
+        if (layoutScrollSpeed) {
+            window.scrollBy(0, layoutScrollSpeed);
+        }
+        requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
 }
 // Dropping on the empty part of a column puts the card at its end.
 for (const column of layoutColumns.values()) {
@@ -132,7 +179,7 @@ for (const column of layoutColumns.values()) {
     reset.className = "btn btn-sm btn-outline-danger d-none";
     reset.textContent = "Reset layout";
     reset.onclick = () => {
-        if (confirm("Put every card back where it was and show the hidden ones?")) {
+        if (confirm("Undo your layout changes in this browser? Cards go back to the default layout.")) {
             localStorage.removeItem(LAYOUT_KEY);
             localStorage.removeItem(LAYOUT_HIDDEN_KEY);
             location.reload();
@@ -143,8 +190,19 @@ for (const column of layoutColumns.values()) {
     edit.className = "btn btn-sm btn-secondary";
     edit.textContent = "Edit layout";
     edit.onclick = () => layoutSetEditing(!document.body.classList.contains("layout-editing"));
-    bar.append(reset, edit);
+    const copy = document.createElement("button");
+    copy.id = "layout-copy-button";
+    copy.className = "btn btn-sm btn-outline-secondary d-none";
+    copy.textContent = "Copy layout";
+    copy.title = "Copy this layout as text, e.g. to make it the default for the site";
+    copy.onclick = () => {
+        const text = JSON.stringify({ layout: layoutSavedOrder(), hidden: layoutHidden() });
+        navigator.clipboard.writeText(text).then(() => {
+            copy.textContent = "Copied!";
+            setTimeout(() => copy.textContent = "Copy layout", 2000);
+        }).catch(() => prompt("Copy this layout:", text));
+    };
+    bar.append(reset, copy, edit);
     document.body.appendChild(bar);
 }
-layoutApply();
 //# sourceMappingURL=live-layout.js.map
