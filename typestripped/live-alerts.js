@@ -12,6 +12,7 @@ const alertKindNames = {
     vendor: "Vendor Restock",
     archimedea: "Elite Archimedea",
     netracell: "Netracells",
+    standing: "Daily Standing",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -41,6 +42,7 @@ const alertKindFields = {
     vendor: ["vendor"],
     archimedea: ["archimedea", "missionType", "faction", "deviation", "risk", "personalModifier"],
     netracell: [],
+    standing: [],
 };
 const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "missionType", "node", "faction", "modifier"];
 const alertVendors = {
@@ -52,6 +54,7 @@ const alertVendors = {
     bird3shard: { name: "Bird 3: Archon Shard", period: "weekly" },
     yontakuva: { name: "Archimedean Yonta: 35,000 Kuva", period: "weekly" },
     acrithiskuva: { name: "Acrithis: Kuva for Scuttler Husks", period: "weekly" },
+    catulastaya: { name: "Catulast: Aya for Distilled Lashali", period: "weekly" },
 };
 const alertVendorPeriodNames = { "8h": "8-hour", daily: "Daily", weekly: "Weekly" };
 const ALERT_WEEK_EPOCH = 1736121600_000; // a Monday 00:00 UTC
@@ -519,6 +522,23 @@ function alertCollectEvents() {
             attrs: {},
         });
     }
+    // Daily standing: one event per starred cap (stars are set on the Daily Standing card), until ticked as capped.
+    if (typeof standingCaps != "undefined" && typeof getStarredStandingCaps == "function") {
+        const day = Math.trunc(Date.now() / 86400000);
+        const starred = getStarredStandingCaps();
+        for (const [bin, names] of standingCaps) {
+            if (starred.includes(bin)) {
+                events.push({
+                    id: "standing-" + bin + "-" + day,
+                    kind: "standing",
+                    activation: day * 86400000,
+                    expiry: (day + 1) * 86400000,
+                    label: names.map(x => dict[x] ?? x).join(" · "),
+                    attrs: {},
+                });
+            }
+        }
+    }
     // Vendor restocks: each vendor offer is one event per restock.
     for (const [vendor, info] of Object.entries(alertVendors)) {
         const cycle = alertVendorCycle(info.period, Date.now());
@@ -568,6 +588,7 @@ function evaluateAlertRules() {
             continue;
         }
         const rules = alertConfig.rules.filter(rule => rule.enabled
+            && rule.mode != "highlight"
             && rule.kind == event.kind
             && alertIsInSchedule(alertEffectiveSchedule(rule), date)
             && alertRejectReason(rule, event) === undefined);
@@ -609,8 +630,8 @@ function highlightAlertMatches() {
             }
             const reject = alertRejectDetail(rule, event);
             if (reject === undefined) {
-                matches[event.id] ??= { open: [], closed: [] };
-                matches[event.id][alertIsInSchedule(alertEffectiveSchedule(rule), date) ? "open" : "closed"].push(rule.name);
+                matches[event.id] ??= { open: [], closed: [], highlight: [] };
+                matches[event.id][rule.mode == "highlight" ? "highlight" : alertIsInSchedule(alertEffectiveSchedule(rule), date) ? "open" : "closed"].push(rule.name);
             }
             else {
                 eventRejects.push({ rule, reject });
@@ -638,7 +659,7 @@ function highlightAlertMatches() {
             return;
         }
         elm.classList.add("alert-match");
-        const marker = alertEl("span", "alert-match-marker", match.open.length ? "🔔 " : "🔕 ");
+        const marker = alertEl("span", "alert-match-marker", alertMatchIcon(match) + " ");
         marker.title = alertDescribeMatch(match);
         elm.firstElementChild?.prepend(marker);
     });
@@ -667,6 +688,10 @@ function alertMarkRejects(elm, rejects, withMarker) {
         elm.firstElementChild?.prepend(marker);
     }
 }
+// 🔔 = will notify, 🔕 = would notify but it's outside the schedule, ✨ = highlight-only rules
+function alertMatchIcon(match) {
+    return match.open.length ? "🔔" : match.closed.length ? "🔕" : "✨";
+}
 function alertDescribeMatch(match) {
     const lines = [];
     if (match.open.length) {
@@ -674,6 +699,9 @@ function alertDescribeMatch(match) {
     }
     if (match.closed.length) {
         lines.push("Matches, but outside the schedule so no alert right now: " + match.closed.join(", "));
+    }
+    if (match.highlight.length) {
+        lines.push("Highlighted (no notifications): " + match.highlight.join(", "));
     }
     return lines.join("\n");
 }
@@ -699,7 +727,7 @@ function renderAlertMatchesCard(open, completed) {
         const tbody = alertEl("tbody");
         for (const { event, match } of open.sort((a, b) => a.event.expiry - b.event.expiry)) {
             const tr = alertEl("tr", "alert-match");
-            const kind = alertEl("th", "text-nowrap", (match.open.length ? "🔔 " : "🔕 ") + alertKindNames[event.kind]);
+            const kind = alertEl("th", "text-nowrap", alertMatchIcon(match) + " " + alertKindNames[event.kind]);
             kind.title = alertDescribeMatch(match);
             tr.appendChild(kind);
             const td = alertEl("td");
@@ -710,7 +738,7 @@ function renderAlertMatchesCard(open, completed) {
             }
             td.appendChild(createCompletionToggle(event.completionId ?? event.id));
             tr.appendChild(td);
-            tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed].join(", ")));
+            tr.appendChild(alertEl("td", "text-secondary small text-end", [...match.open, ...match.closed, ...match.highlight].join(", ")));
             tbody.appendChild(tr);
         }
         table.appendChild(tbody);
@@ -729,8 +757,15 @@ function renderAlertMatchesCard(open, completed) {
         }
         body.appendChild(details);
     }
-    if (open.some(x => !x.match.open.length)) {
-        body.appendChild(alertEl("div", "small text-secondary mt-1", "🔕 = outside your schedule, so no notification right now."));
+    const notes = [];
+    if (open.some(x => alertMatchIcon(x.match) == "🔕")) {
+        notes.push("🔕 = outside your schedule, so no notification right now.");
+    }
+    if (open.some(x => alertMatchIcon(x.match) == "✨")) {
+        notes.push("✨ = highlight-only rule, never notifies.");
+    }
+    if (notes.length) {
+        body.appendChild(alertEl("div", "small text-secondary mt-1", notes.join(" ")));
     }
 }
 // ---- Settings UI ----
@@ -1032,7 +1067,7 @@ function renderAlertPreviews() {
         const inSchedule = alertIsInSchedule(alertEffectiveSchedule(rule), date);
         elm.innerHTML = "";
         elm.appendChild(alertEl("div", "fw-semibold", matching.length + " active " + (matching.length == 1 ? "event matches" : "events match") + " right now"
-            + (matching.length && !inSchedule ? " (highlighted, but outside this rule's schedule, so no alert yet)" : "")));
+            + (matching.length && !inSchedule && rule.mode != "highlight" ? " (highlighted, but outside this rule's schedule, so no alert yet)" : "")));
         for (const event of matching) {
             elm.appendChild(alertEl("div", undefined, "• " + event.label));
         }
@@ -1127,10 +1162,35 @@ function renderAlertSettings() {
                 alertChanged(true);
             }
         };
-        header.append(enabled, name, kind, duplicate, remove);
+        const mode = alertEl("select", "form-select form-select-sm w-auto");
+        mode.title = "Alert: green box + notifications (phone, etc.). Highlight: green box only, never notifies.";
+        for (const [value, label] of [["alert", "🔔 Alert"], ["highlight", "✨ Highlight only"]]) {
+            const option = alertEl("option", undefined, label);
+            option.value = value;
+            mode.appendChild(option);
+        }
+        mode.value = rule.mode ?? "alert";
+        mode.onchange = () => {
+            if (mode.value == "highlight") {
+                rule.mode = "highlight";
+            }
+            else {
+                delete rule.mode;
+            }
+            alertChanged(true);
+        };
+        header.append(enabled, name, kind, mode, duplicate, remove);
         card.appendChild(header);
         const body = alertEl("div", "card-body");
-        body.appendChild(alertRenderSchedule(rule, true));
+        if (rule.mode == "highlight") {
+            body.appendChild(alertEl("div", "small text-secondary mb-2", "Highlight only: matches show in the green box and are highlighted on the page, but never send a notification, so no schedule is needed."));
+        }
+        else {
+            body.appendChild(alertRenderSchedule(rule, true));
+        }
+        if (rule.kind == "standing") {
+            body.appendChild(alertEl("div", "small text-secondary mb-2", "Matches the syndicates you star (★) on the Daily Standing card, until you tick them as capped for the day."));
+        }
         for (const field of alertKindFields[rule.kind]) {
             body.appendChild(alertRenderField(field, rule, true));
         }
