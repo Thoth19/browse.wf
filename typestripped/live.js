@@ -256,7 +256,7 @@ function updateWeekly() {
             weekly_notifications_subscribed_to.push("Archon Hunt");
         }
         if (localStorage.getItem("live.notif.teshin")) {
-            weekly_notifications_subscribed_to.push("Vendors");
+            weekly_notifications_subscribed_to.push("Weekly Vendors");
         }
         if (localStorage.getItem("live.notif.circuit")) {
             weekly_notifications_subscribed_to.push("Weekly Missions");
@@ -680,12 +680,18 @@ async function updateGoals() {
         document.getElementById("goals-body").textContent = "None right now.";
     }
 }
+function setCompletionCheck(id, oid) {
+    const elm = document.getElementById(id);
+    elm.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+    elm.innerHTML = "";
+    elm.appendChild(createCompletionToggle(oid));
+}
 function updateTeshin() {
     const EPOCH = 1736121600 * 1000;
     const week = Math.trunc((Date.now() - EPOCH) / 604800000);
     const weekStart = EPOCH + week * 604800000;
     const weekEnd = weekStart + 604800000;
-    setDatum("vendors-header", "Vendors", weekEnd);
+    setDatum("vendors-header", "Weekly Vendors", weekEnd);
     document.getElementById("teshin-offer").textContent = [
         "Umbra Forma Blueprint",
         "50,000x Kuva",
@@ -696,15 +702,41 @@ function updateTeshin() {
         "Rifle Riven Mod",
         "Shotgun Riven Mod"
     ][week % 8];
-    document.getElementById("teshin-check").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
-    document.getElementById("teshin-check").innerHTML = "";
-    document.getElementById("teshin-check").appendChild(createCompletionToggle("teshin" + week));
-    document.getElementById("ironwake-check").querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
-    document.getElementById("ironwake-check").innerHTML = "";
-    document.getElementById("ironwake-check").appendChild(createCompletionToggle("ironwake" + week));
+    for (const name of ["teshin", "ironwake", "bird3shard", "yontakuva", "acrithiskuva"]) {
+        setCompletionCheck(name + "-check", name + week);
+    }
     setTimeout(updateTeshin, weekEnd - Date.now());
 }
 updateTeshin();
+// Some vendors restock every 8 hours, at 00:00, 08:00 and 16:00 UTC.
+function updateRotatingVendors() {
+    const CYCLE = 8 * 3600_000;
+    const cycle = Math.trunc(Date.now() / CYCLE);
+    const cycleEnd = (cycle + 1) * CYCLE;
+    if (window.refresh_rotating_vendors_at && localStorage.getItem("live.notif.rotatingvendors")) {
+        sendNotification("8-hour vendors restocked: Archimedean Yonta, Garvon.");
+    }
+    window.refresh_rotating_vendors_at = cycleEnd;
+    setDatum("rotating-vendors-header", "8-Hour Vendors", cycleEnd);
+    for (const name of ["yonta", "garvon"]) {
+        setCompletionCheck(name + "-check", name + "8h" + cycle);
+    }
+    setTimeout(updateRotatingVendors, cycleEnd - Date.now());
+}
+updateRotatingVendors();
+// Daily vendor offers reset at 00:00 UTC.
+function updateDailyVendors() {
+    const day = Math.trunc(Date.now() / 86400000);
+    const dayEnd = (day + 1) * 86400000;
+    if (window.refresh_daily_vendors_at && localStorage.getItem("live.notif.dailyvendors")) {
+        sendNotification("Daily vendors restocked: Acrithis.");
+    }
+    window.refresh_daily_vendors_at = dayEnd;
+    setDatum("daily-vendors-header", "Daily Vendors", dayEnd);
+    setCompletionCheck("acrithisdaily-check", "acrithisdaily" + day);
+    setTimeout(updateDailyVendors, dayEnd - Date.now());
+}
+updateDailyVendors();
 const frameChoices = [
     ["/Lotus/Language/Suits/InfestationName", "/Lotus/Language/Suits/BardName", "/Lotus/Language/Suits/PriestName"],
     ["/Lotus/Language/Suits/GlassName", "/Lotus/Language/Suits/KhoraName", "/Lotus/Language/Suits/RevenantName"],
