@@ -5,6 +5,7 @@ const ALERT_SENT_MAX_AGE = 14 * 24 * 60 * 60 * 1000; // how long to remember ale
 const alertKindNames = {
     fissure: "Void Fissure",
     sortie: "Sortie",
+    archonhunt: "Archon Hunt",
     bounty: "Bounty",
     invasion: "Invasion",
     incursion: "Steel Path Incursion",
@@ -27,6 +28,7 @@ const alertFieldNames = {
     deviation: "Deviation",
     risk: "Risk",
     personalModifier: "Personal modifier",
+    archon: "Archon",
     missionType: "Mission type",
     node: "Node",
     faction: "Faction",
@@ -35,6 +37,7 @@ const alertFieldNames = {
 const alertKindFields = {
     fissure: ["fissureVariant", "era", "missionType", "node", "faction"],
     sortie: ["missionType", "node", "faction", "modifier"],
+    archonhunt: ["archon", "missionType", "node"],
     bounty: ["board", "tier", "objective", "missionType", "node", "faction"],
     invasion: ["reward", "missionType", "node", "faction"],
     incursion: ["missionType", "node", "faction"],
@@ -44,7 +47,13 @@ const alertKindFields = {
     netracell: [],
     standing: [],
 };
-const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "missionType", "node", "faction", "modifier"];
+const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "archon", "missionType", "node", "faction", "modifier"];
+// The Archon Hunt's boss decides which colour of Archon Shard it drops.
+const alertArchons = {
+    SORTIE_BOSS_AMAR: "Amar (Crimson shard)",
+    SORTIE_BOSS_NIRA: "Nira (Amber shard)",
+    SORTIE_BOSS_BOREAL: "Boreal (Azure shard)",
+};
 const alertVendors = {
     yonta: { name: "Archimedean Yonta: Voidplume Trades", period: "8h" },
     garvon: { name: "Garvon: Portau Cards", period: "8h" },
@@ -376,6 +385,23 @@ function alertCollectEvents() {
                     node: sortie.Variants.map(x => x.node),
                     faction: nodes.map(x => x.faction),
                     modifier: sortie.Variants.map(x => x.modifierType),
+                },
+            });
+        }
+    }
+    if (worldState) {
+        for (const hunt of worldState.LiteSorties ?? []) {
+            events.push({
+                id: hunt._id.$oid, // the Archon Hunt card's completion toggle
+                kind: "archonhunt",
+                activation: parseInt(hunt.Activation.$date.$numberLong),
+                expiry: parseInt(hunt.Expiry.$date.$numberLong),
+                label: "Archon Hunt: " + (alertArchons[hunt.Boss] ?? hunt.Boss) + ": "
+                    + hunt.Missions.map(x => toTitleCase(dict[ExportMissionTypes[x.missionType]?.name] ?? x.missionType)).join(", "),
+                attrs: {
+                    archon: [hunt.Boss],
+                    missionType: hunt.Missions.map(x => x.missionType),
+                    node: hunt.Missions.map(x => x.node),
                 },
             });
         }
@@ -801,6 +827,7 @@ function alertGetOptions() {
             ...[...new Set(weaponChoices.flat())].map(x => [x, "Steel Path: " + (dict[x] ?? x)]).sort(byLabel),
             ...[...new Set(frameChoices.flat())].map(x => [x, "Normal: " + (dict[x] ?? x)]).sort(byLabel),
         ],
+        archon: Object.entries(alertArchons),
         archimedea: Object.entries(alertArchimedeaTypes).map(([key, info]) => [key, info.name]),
         deviation: alertConquestOptions("/Lotus/Language/Conquest/MissionVariant_", {}, (window.worldState?.Conquests ?? []).flatMap(c => c.Missions.map(m => (alertArchimedeaTypes[c.Type]?.variantPrefix ?? "") + m.difficulties[0].deviation)), alertConquestDeviationName),
         risk: alertConquestOptions("/Lotus/Language/Conquest/Condition_", alertConquestRiskLoc, (window.worldState?.Conquests ?? []).flatMap(c => c.Missions.flatMap(m => m.difficulties.flatMap(d => d.risks))), alertConquestRiskName),
