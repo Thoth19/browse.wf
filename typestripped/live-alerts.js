@@ -58,6 +58,7 @@ const alertVendors = {
     yonta: { name: "Archimedean Yonta: Voidplume Trades", period: "8h" },
     garvon: { name: "Garvon: Portau Cards", period: "8h" },
     acrithisdaily: { name: "Acrithis: Arcane & Captura", period: "daily" },
+    tickercrew: { name: "Ticker: Railjack Crew", period: "daily" },
     teshin: { name: "Teshin: Steel Path Honors", period: "weekly" },
     ironwake: { name: "Palladino: Riven Slivers", period: "weekly" },
     bird3shard: { name: "Bird 3: Archon Shard", period: "weekly" },
