@@ -183,7 +183,8 @@
 								<a class="m-auto me-0" data-notif-toggle="dailyvendors"></a>
 							</div>
 							<div class="card-body">
-								<p class="mb-0">Acrithis: Arcane &amp; Captura <span id="acrithisdaily-check"></span></p>
+								<p class="mb-1">Acrithis: Arcane &amp; Captura <span id="acrithisdaily-check"></span></p>
+								<p class="mb-0">Ticker: Railjack Crew <span id="tickercrew-check"></span></p>
 							</div>
 						</div>
 						<div class="card mb-3">
@@ -461,7 +462,7 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="supplemental-data/liveDefaults.js?lv1"></script>
-	<script src="typestripped/live.js?lv13"></script>
+	<script src="typestripped/live.js?lv14"></script>
 	<script src="typestripped/live-alerts.js?lv19"></script>
 	<script src="supplemental-data/liveLayout.js?lv1"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
