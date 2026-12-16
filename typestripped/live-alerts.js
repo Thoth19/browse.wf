@@ -82,46 +82,42 @@ function alertVendorCycle(period, now) {
 }
 // Cryobells (The Icebind): three form each week (weekly reset) at the ice pillar atop Yuvan Peak and wait there until
 // picked up, or until the next reset, when they're lost. At most six can be held (the pillar's three don't count until
-// picked up, so you can hold six with three more waiting), and The Icebind can be run three times a week, using one Cryobell each. The game doesn't tell the page how
-// many someone holds, so the Cryobells card keeps a hand-entered count in live.cryobells: { held, week, runs }, where
-// runs counts this week's Icebind runs (week = the week it was counted in; a new week starts at 0).
+// picked up, so you can hold six with three more waiting); each Icebind run uses one. The game doesn't tell the page how
+// many someone holds, so the Cryobells card keeps a hand-entered count in live.cryobells: { held, threshold }, where
+// threshold is the count to be reminded to spend down from.
 const CRYOBELL_WEEKLY = 3;
 const CRYOBELL_CAP = 6;
-const CRYOBELL_RUNS = 3;
+const CRYOBELL_DEFAULT_THRESHOLD = 4; // from 4 held, next week's three no longer all fit
 const CRYOBELL_LAST_CALL = 36 * 3600_000; // before the weekly reset
-function getCryobellState(now = Date.now()) {
-    const week = Math.trunc((now - ALERT_WEEK_EPOCH) / 604800_000);
+function getCryobellState() {
     let saved = null;
     try {
         saved = JSON.parse(localStorage.getItem("live.cryobells"));
     }
     catch (e) { }
-    const clamp = (x, max) => Math.max(0, Math.min(max, Math.trunc(Number(x)) || 0));
-    return { held: clamp(saved?.held, CRYOBELL_CAP), week, runs: saved?.week == week ? clamp(saved.runs, CRYOBELL_RUNS) : 0 };
+    const clamp = (x, min, fallback) => { const n = Math.trunc(Number(x)); return Number.isFinite(n) ? Math.max(min, Math.min(CRYOBELL_CAP, n)) : fallback; };
+    return { held: clamp(saved?.held, 0, 0), threshold: clamp(saved?.threshold, 1, CRYOBELL_DEFAULT_THRESHOLD) };
 }
 function setCryobellState(state) {
     localStorage.setItem("live.cryobells", JSON.stringify(state));
 }
-// What's due this week. The pillar's three are lost at the reset unless picked up, and only fit in full if at most three
-// are held then: mustSpend is how many to spend before picking up (as far as this week's runs allow).
+// What's due this week. The pillar's three are lost at the reset unless picked up, and only all fit if at most three are
+// held then: mustSpend is how many to use before picking up.
 function getCryobellDue(now = Date.now()) {
-    const state = getCryobellState(now);
-    const weekStart = ALERT_WEEK_EPOCH + state.week * 604800_000;
-    const pickupId = "cryobellpickup" + state.week;
+    const state = getCryobellState();
+    const week = Math.trunc((now - ALERT_WEEK_EPOCH) / 604800_000);
+    const weekStart = ALERT_WEEK_EPOCH + week * 604800_000;
+    const pickupId = "cryobellpickup" + week;
     const pickedUp = isOidMarkedAsCompleted(pickupId);
-    const runsLeft = CRYOBELL_RUNS - state.runs;
-    const canSpend = Math.min(state.held, runsLeft);
-    const overflow = pickedUp ? 0 : Math.max(0, state.held + CRYOBELL_WEEKLY - CRYOBELL_CAP);
     return {
         ...state,
+        week,
         weekStart,
         weekEnd: weekStart + 604800_000,
         pickupId,
         pickedUp,
-        spendId: "cryobellspend" + state.week, // ticked: no "to spend" reminder this week
-        runsLeft,
-        canSpend,
-        mustSpend: Math.min(overflow, canSpend),
+        mustSpend: pickedUp ? 0 : Math.max(0, state.held + CRYOBELL_WEEKLY - CRYOBELL_CAP),
+        overThreshold: state.held >= state.threshold,
     };
 }
 // Elite Deep Archimedea (CT_LAB) & Elite Temporal Archimedea (CT_HEX). A few world-state tags are named differently
@@ -629,39 +625,37 @@ function alertCollectEvents() {
             }
         }
     }
-    // Cryobells, from the count on the Cryobells card: pick up this week's, spend them, and a last call before the
-    // reset when some would otherwise be lost.
+    // Cryobells, from the count on the Cryobells card: pick up this week's (and a last call before the reset), and spend
+    // down when holding at least the card's threshold.
     {
         const due = getCryobellDue();
+        const spendFirst = due.mustSpend > 0 ? "; use " + due.mustSpend + " first so they all fit" : "";
         if (!due.pickedUp) {
             events.push({
                 id: due.pickupId,
                 kind: "cryobell",
                 activation: due.weekStart,
                 expiry: due.weekEnd,
-                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")"
-                    + (due.mustSpend > 0 ? "; spend " + due.mustSpend + " first so they all fit" : ""),
+                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")" + spendFirst,
                 attrs: {},
             });
-        }
-        if (due.canSpend > 0) {
-            events.push({
-                id: due.spendId,
-                kind: "cryobell",
-                activation: due.weekStart,
-                expiry: due.weekEnd,
-                label: "Cryobells: " + due.held + " to spend, " + due.runsLeft + " Icebind run" + (due.runsLeft == 1 ? "" : "s") + " left this week",
-                attrs: {},
-            });
-        }
-        if (!due.pickedUp) {
             events.push({
                 id: "cryobelllastcall" + due.week,
                 kind: "cryobell",
                 activation: due.weekEnd - CRYOBELL_LAST_CALL,
                 expiry: due.weekEnd,
-                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak before the weekly reset, or they're lost"
-                    + (due.mustSpend > 0 ? " (spend " + due.mustSpend + " first so they all fit)" : ""),
+                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak before the weekly reset, or they're lost" + spendFirst,
+                attrs: {},
+            });
+        }
+        if (due.overThreshold) {
+            // Once a week while over (the label follows the count)
+            events.push({
+                id: "cryobellover" + due.week,
+                kind: "cryobell",
+                activation: due.weekStart,
+                expiry: due.weekEnd,
+                label: "Cryobells: holding " + due.held + " (reminder at " + due.threshold + "+): run The Icebind to spend some",
                 attrs: {},
             });
         }
@@ -1346,7 +1340,7 @@ function renderAlertSettings() {
             body.appendChild(alertRenderSchedule(rule, true));
         }
         if (rule.kind == "cryobell") {
-            body.appendChild(alertEl("div", "small text-secondary mb-2", "Uses the count on the Cryobells card: picking up this week's three, spending them, and a last call 36 hours before the weekly reset if this week's are still on the pillar."));
+            body.appendChild(alertEl("div", "small text-secondary mb-2", "Uses the count on the Cryobells card: picking up this week's three (with a last call 36 hours before the weekly reset), and spending down when holding at least the card's reminder threshold."));
         }
         if (rule.kind == "standing") {
             body.appendChild(alertEl("div", "small text-secondary mb-2", "Matches the syndicates you star (★) on the Daily Standing card, until you tick them as capped for the day."));

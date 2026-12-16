@@ -114,13 +114,12 @@ declare const ExportChallenges: Record<string, IChallenge>;
 declare const ExportMissionTypes: Record<TMissionType, IMissionType>;
 declare const ExportFactions: Record<TFaction, IFaction>;
 // From live-alerts.ts (loaded after this file): Cryobell count & what's due
-interface ICryobellState { held: number, week: number, runs: number }
+interface ICryobellState { held: number, threshold: number }
 declare const CRYOBELL_WEEKLY: number;
 declare const CRYOBELL_CAP: number;
-declare const CRYOBELL_RUNS: number;
-declare function getCryobellState(now?: number): ICryobellState;
+declare function getCryobellState(): ICryobellState;
 declare function setCryobellState(state: ICryobellState): void;
-declare function getCryobellDue(now?: number): ICryobellState & { weekStart: number, weekEnd: number, pickupId: string, pickedUp: boolean, spendId: string, runsLeft: number, canSpend: number, mustSpend: number };
+declare function getCryobellDue(now?: number): ICryobellState & { week: number, weekStart: number, weekEnd: number, pickupId: string, pickedUp: boolean, mustSpend: number, overThreshold: boolean };
 
 // state
 declare global {
@@ -1209,11 +1208,10 @@ function setCompletionCheck(id: string, oid: string): void
 // Cryobells card: the count is typed in (the game doesn't share it); the state & what's due come from live-alerts.ts.
 function onCryobellToggle(oid: string, ticked: boolean): void
 {
-	const state = getCryobellState();
-	if (oid == "cryobellpickup" + state.week)
+	const due = getCryobellDue();
+	if (oid == due.pickupId)
 	{
-		state.held = Math.max(0, Math.min(CRYOBELL_CAP, state.held + (ticked ? CRYOBELL_WEEKLY : -CRYOBELL_WEEKLY)));
-		setCryobellState(state);
+		setCryobellState({ held: Math.max(0, Math.min(CRYOBELL_CAP, due.held + (ticked ? CRYOBELL_WEEKLY : -CRYOBELL_WEEKLY))), threshold: due.threshold });
 	}
 	renderCryobells();
 }
@@ -1229,33 +1227,43 @@ function renderCryobells(): void
 	const body = document.getElementById("cryobells-body");
 	body.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
 	body.innerHTML = "";
-	const save = (held: number, runs: number) =>
+	const save = (held: number, threshold: number) =>
 	{
-		setCryobellState({ held: Math.max(0, Math.min(CRYOBELL_CAP, held)), week: due.week, runs: Math.max(0, Math.min(CRYOBELL_RUNS, runs)) });
+		setCryobellState({ held: Math.max(0, Math.min(CRYOBELL_CAP, held)), threshold: Math.max(1, Math.min(CRYOBELL_CAP, threshold)) });
 		renderCryobells();
 		refreshAlertHighlights();
+	};
+	const numberInput = (value: number, min: number, onchange: (n: number) => void) =>
+	{
+		const input = document.createElement("input");
+		input.type = "number";
+		input.min = min.toString();
+		input.max = CRYOBELL_CAP.toString();
+		input.value = value.toString();
+		input.className = "form-control form-control-sm text-center";
+		input.style.width = "4em";
+		input.onchange = () => onchange(parseInt(input.value));
+		return input;
+	};
+	const button = (text: string, tooltip: string, onclick: () => void) =>
+	{
+		const b = document.createElement("button");
+		b.className = "btn btn-sm btn-outline-secondary py-0 px-2";
+		b.textContent = text;
+		addTooltip(b, tooltip);
+		b.onclick = onclick;
+		return b;
 	};
 
 	const held = document.createElement("p");
 	held.className = "mb-1 d-flex align-items-center gap-1";
-	held.append("Holding ");
-	const minus = document.createElement("button");
-	minus.className = "btn btn-sm btn-outline-secondary py-0 px-2";
-	minus.textContent = "−";
-	minus.onclick = () => save(due.held - 1, due.runs);
-	const input = document.createElement("input");
-	input.type = "number";
-	input.min = "0";
-	input.max = CRYOBELL_CAP.toString();
-	input.value = due.held.toString();
-	input.className = "form-control form-control-sm text-center";
-	input.style.width = "4em";
-	input.onchange = () => save(parseInt(input.value) || 0, due.runs);
-	const plus = document.createElement("button");
-	plus.className = "btn btn-sm btn-outline-secondary py-0 px-2";
-	plus.textContent = "+";
-	plus.onclick = () => save(due.held + 1, due.runs);
-	held.append(minus, input, plus, " / " + CRYOBELL_CAP);
+	held.append(
+		"Holding ",
+		button("−", "Used one (ran The Icebind)", () => save(due.held - 1, due.threshold)),
+		numberInput(due.held, 0, n => save(n || 0, due.threshold)),
+		button("+", "Got one", () => save(due.held + 1, due.threshold)),
+		" / " + CRYOBELL_CAP,
+	);
 	body.appendChild(held);
 
 	const pickup = document.createElement("p");
@@ -1263,53 +1271,31 @@ function renderCryobells(): void
 	pickup.append("Pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak ", createCompletionToggle(due.pickupId));
 	body.appendChild(pickup);
 
-	// Ticking a run uses one Cryobell; unticking gives it back.
-	const runs = document.createElement("p");
-	runs.className = "mb-1";
-	runs.append("Icebind runs this week ");
-	for (let i = 1; i <= CRYOBELL_RUNS; ++i)
-	{
-		const done = i <= due.runs;
-		const a = document.createElement("a");
-		a.className = "completion-check";
-		a.textContent = done ? "🗹" : "☐";
-		addTooltip(a, done ? "Undo this run (gives the Cryobell back)" : "Ran The Icebind (uses a Cryobell)");
-		a.onclick = () =>
-		{
-			const target = done ? i - 1 : i;
-			save(due.held - (target - due.runs), target);
-		};
-		runs.appendChild(a);
-	}
-	body.appendChild(runs);
+	const threshold = document.createElement("p");
+	threshold.className = "mb-1 d-flex align-items-center gap-1";
+	threshold.append("Remind me to spend when holding ", numberInput(due.threshold, 1, n => save(due.held, isNaN(n) ? due.threshold : n)), " or more");
+	body.appendChild(threshold);
 
 	const status = document.createElement("p");
 	status.className = "mb-0 small";
 	const todo: string[] = [];
 	if (due.mustSpend > 0)
 	{
-		todo.push("spend " + due.mustSpend + " first so all " + CRYOBELL_WEEKLY + " fit");
+		todo.push("use " + due.mustSpend + " first so all " + CRYOBELL_WEEKLY + " fit");
 	}
 	if (!due.pickedUp)
 	{
 		todo.push("pick up " + CRYOBELL_WEEKLY + " before the reset or they're lost");
-		if (Date.now() >= due.weekEnd - 36 * 3600_000)
-		{
-			status.className = "mb-0 small fw-bold text-warning";
-		}
 	}
-	if (due.canSpend > 0)
+	if (due.overThreshold)
 	{
-		todo.push(due.canSpend + " to spend this week");
+		todo.push("spend down: holding " + due.held);
+	}
+	if (due.overThreshold || (!due.pickedUp && Date.now() >= due.weekEnd - 36 * 3600_000))
+	{
+		status.className = "mb-0 small fw-bold text-warning";
 	}
 	status.textContent = todo.length ? "Due: " + todo.join(" · ") + "." : "Nothing due this week.";
-	if (due.canSpend > 0)
-	{
-		const skip = document.createElement("span");
-		skip.className = "text-secondary";
-		skip.append(" Mute the spend reminder this week ", createCompletionToggle(due.spendId));
-		status.append(skip);
-	}
 	body.appendChild(status);
 }
 // Live.ts runs before live-alerts.js loads, so the first render waits for it.

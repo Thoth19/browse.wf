@@ -467,9 +467,9 @@
 	</footer>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="supplemental-data/liveDefaults.js?lv1"></script>
-	<script src="typestripped/live.js?lv16"></script>
-	<script src="typestripped/live-alerts.js?lv23"></script>
+	<script src="supplemental-data/liveDefaults.js?lv2"></script>
+	<script src="typestripped/live.js?lv17"></script>
+	<script src="typestripped/live-alerts.js?lv24"></script>
 	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
 	<script src="typestripped/live-phone.js?lv2"></script>
