@@ -1107,7 +1107,10 @@ function updateDailyVendors(): void
 	}
 	window.refresh_daily_vendors_at = dayEnd;
 	setDatum("daily-vendors-header", "Daily Vendors", dayEnd);
-	setCompletionCheck("acrithisdaily-check", "acrithisdaily" + day);
+	for (const name of ["acrithisdaily", "tickercrew"])
+	{
+		setCompletionCheck(name + "-check", name + day);
+	}
 	setTimeout(updateDailyVendors, dayEnd - Date.now());
 }
 updateDailyVendors();
