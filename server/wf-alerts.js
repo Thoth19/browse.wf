@@ -32,7 +32,7 @@ const SITE_URL = process.env.SITE_URL || "https://wf.thoth19.com/";
 const TELEGRAM_POLL = process.env.TELEGRAM_POLL != "0";
 const TELEGRAM_API = process.env.TELEGRAM_API || "https://api.telegram.org"; // overridable for tests
 const DEV_EMAIL = !ACCESS_AUD && process.env.DEV_EMAIL; // local testing only: never applies once Access is configured
-const SYNCED_KEYS = ["live.alerts.config", "live.alerts.sent", "oids_completed", "live.standing.starred"];
+const SYNCED_KEYS = ["live.alerts.config", "live.alerts.sent", "oids_completed", "live.standing.starred", "live.cryobells"];
 const LINK_CODE_TTL = 15 * 60 * 1000;
 const MAX_BODY = 512 * 1024;
 

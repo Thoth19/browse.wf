@@ -113,6 +113,14 @@ declare const ExportRegions: Record<string, IRegion>;
 declare const ExportChallenges: Record<string, IChallenge>;
 declare const ExportMissionTypes: Record<TMissionType, IMissionType>;
 declare const ExportFactions: Record<TFaction, IFaction>;
+// From live-alerts.ts (loaded after this file): Cryobell count & what's due
+interface ICryobellState { held: number, week: number, runs: number }
+declare const CRYOBELL_WEEKLY: number;
+declare const CRYOBELL_CAP: number;
+declare const CRYOBELL_RUNS: number;
+declare function getCryobellState(now?: number): ICryobellState;
+declare function setCryobellState(state: ICryobellState): void;
+declare function getCryobellDue(now?: number): ICryobellState & { weekStart: number, weekEnd: number, pickupId: string, pickedUp: boolean, spendId: string, runsLeft: number, canSpend: number, mustSpend: number };
 
 // state
 declare global {
@@ -1198,6 +1206,117 @@ function setCompletionCheck(id: string, oid: string): void
 	elm.appendChild(createCompletionToggle(oid));
 }
 
+// Cryobells card: the count is typed in (the game doesn't share it); the state & what's due come from live-alerts.ts.
+function onCryobellToggle(oid: string, ticked: boolean): void
+{
+	const state = getCryobellState();
+	if (oid == "cryobellpickup" + state.week)
+	{
+		state.held = Math.max(0, Math.min(CRYOBELL_CAP, state.held + (ticked ? CRYOBELL_WEEKLY : -CRYOBELL_WEEKLY)));
+		setCryobellState(state);
+	}
+	renderCryobells();
+}
+
+function renderCryobells(): void
+{
+	if (typeof getCryobellDue != "function")
+	{
+		return;
+	}
+	const due = getCryobellDue();
+	setDatum("cryobells-header", "Cryobells", due.weekEnd);
+	const body = document.getElementById("cryobells-body");
+	body.querySelectorAll("[data-bs-toggle=tooltip]").forEach(x => window.bootstrap.Tooltip.getInstance(x).dispose());
+	body.innerHTML = "";
+	const save = (held: number, runs: number) =>
+	{
+		setCryobellState({ held: Math.max(0, Math.min(CRYOBELL_CAP, held)), week: due.week, runs: Math.max(0, Math.min(CRYOBELL_RUNS, runs)) });
+		renderCryobells();
+		refreshAlertHighlights();
+	};
+
+	const held = document.createElement("p");
+	held.className = "mb-1 d-flex align-items-center gap-1";
+	held.append("Holding ");
+	const minus = document.createElement("button");
+	minus.className = "btn btn-sm btn-outline-secondary py-0 px-2";
+	minus.textContent = "−";
+	minus.onclick = () => save(due.held - 1, due.runs);
+	const input = document.createElement("input");
+	input.type = "number";
+	input.min = "0";
+	input.max = CRYOBELL_CAP.toString();
+	input.value = due.held.toString();
+	input.className = "form-control form-control-sm text-center";
+	input.style.width = "4em";
+	input.onchange = () => save(parseInt(input.value) || 0, due.runs);
+	const plus = document.createElement("button");
+	plus.className = "btn btn-sm btn-outline-secondary py-0 px-2";
+	plus.textContent = "+";
+	plus.onclick = () => save(due.held + 1, due.runs);
+	held.append(minus, input, plus, " / " + CRYOBELL_CAP);
+	body.appendChild(held);
+
+	const pickup = document.createElement("p");
+	pickup.className = "mb-1";
+	pickup.append("Pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak ", createCompletionToggle(due.pickupId));
+	body.appendChild(pickup);
+
+	// Ticking a run uses one Cryobell; unticking gives it back.
+	const runs = document.createElement("p");
+	runs.className = "mb-1";
+	runs.append("Icebind runs this week ");
+	for (let i = 1; i <= CRYOBELL_RUNS; ++i)
+	{
+		const done = i <= due.runs;
+		const a = document.createElement("a");
+		a.className = "completion-check";
+		a.textContent = done ? "🗹" : "☐";
+		addTooltip(a, done ? "Undo this run (gives the Cryobell back)" : "Ran The Icebind (uses a Cryobell)");
+		a.onclick = () =>
+		{
+			const target = done ? i - 1 : i;
+			save(due.held - (target - due.runs), target);
+		};
+		runs.appendChild(a);
+	}
+	body.appendChild(runs);
+
+	const status = document.createElement("p");
+	status.className = "mb-0 small";
+	const todo: string[] = [];
+	if (!due.pickedUp)
+	{
+		todo.push("pick up " + CRYOBELL_WEEKLY);
+	}
+	if (due.canSpend > 0)
+	{
+		todo.push(due.canSpend + " to spend this week");
+	}
+	if (due.mustSpend > 0)
+	{
+		status.className = "mb-0 small fw-bold text-warning";
+		todo.push(due.mustSpend + " must be spent before the reset or next week's won't fit");
+	}
+	else if (due.held + (due.pickedUp ? 0 : CRYOBELL_WEEKLY) > CRYOBELL_CAP)
+	{
+		todo.push("over the cap of " + CRYOBELL_CAP + ": spend some before picking up");
+	}
+	status.textContent = todo.length ? "Due: " + todo.join(" · ") + "." : "Nothing due this week.";
+	if (due.canSpend > 0)
+	{
+		const skip = document.createElement("span");
+		skip.className = "text-secondary";
+		skip.append(" Mute the spend reminder this week ", createCompletionToggle(due.spendId));
+		status.append(skip);
+	}
+	body.appendChild(status);
+}
+// Live.ts runs before live-alerts.js loads, so the first render waits for it.
+document.addEventListener("DOMContentLoaded", renderCryobells);
+setInterval(renderCryobells, 60_000);
+
 function updateTeshin()
 {
 	const EPOCH = 1736121600 * 1000;
@@ -1439,6 +1558,10 @@ function toggleOidCompletion(oid: string): void
 		arr.push(oid);
 	}
 	localStorage.setItem("oids_completed", JSON.stringify(arr));
+	if (oid.startsWith("cryobell"))
+	{
+		onCryobellToggle(oid, index == -1);
+	}
 	// The same thing can have a checkbox in more than one place, e.g. in its own card and in the alert summary
 	document.querySelectorAll<HTMLAnchorElement>(".completion-check").forEach(a =>
 	{

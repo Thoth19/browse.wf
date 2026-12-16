@@ -13,6 +13,7 @@ window.liveDefaultLayout = {
 			"rotating-vendors",
 			"daily-vendors",
 			"vendors",
+			"cryobells",
 			"weekly-missions",
 			"goals",
 			"arby",

@@ -4,7 +4,7 @@
 // The "Phone alerts" panel at the top of the Alert rules menu connects a Telegram chat, and this browser's alert
 // settings (rules, ticked-off events, starred syndicates, time zone) are copied to the server whenever they change,
 // so it can send matches while no tab is open.
-const PHONE_SYNCED_KEYS = ["live.alerts.config", "oids_completed", "live.standing.starred"];
+const PHONE_SYNCED_KEYS = ["live.alerts.config", "oids_completed", "live.standing.starred", "live.cryobells"];
 let phoneMe;
 let phoneLastSynced = "";
 let phoneWaitingForLink = 0;

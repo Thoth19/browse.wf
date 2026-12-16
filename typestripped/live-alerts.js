@@ -14,6 +14,7 @@ const alertKindNames = {
     archimedea: "Elite Archimedea",
     netracell: "Netracells",
     standing: "Daily Standing",
+    cryobell: "Cryobells",
 };
 const alertFieldNames = {
     fissureVariant: "Fissure type",
@@ -46,6 +47,7 @@ const alertKindFields = {
     archimedea: ["archimedea", "missionType", "faction", "deviation", "risk", "personalModifier"],
     netracell: [],
     standing: [],
+    cryobell: [],
 };
 const alertAllFields = ["fissureVariant", "era", "board", "tier", "objective", "reward", "circuitReward", "vendor", "archimedea", "deviation", "risk", "personalModifier", "archon", "missionType", "node", "faction", "modifier"];
 // The Archon Hunt's boss decides which colour of Archon Shard it drops.
@@ -77,6 +79,49 @@ function alertVendorCycle(period, now) {
     const length = (period == "8h" ? 8 : 24) * 3600_000;
     const cycle = Math.trunc(now / length);
     return { suffix: (period == "8h" ? "8h" : "") + cycle, start: cycle * length, end: (cycle + 1) * length };
+}
+// Cryobells (The Icebind): three form each week (weekly reset) at the ice pillar atop Yuvan Peak, at most six can be
+// stockpiled, and The Icebind can be run three times a week, using one Cryobell each. The game doesn't tell the page how
+// many someone holds, so the Cryobells card keeps a hand-entered count in live.cryobells: { held, week, runs }, where
+// runs counts this week's Icebind runs (week = the week it was counted in; a new week starts at 0).
+const CRYOBELL_WEEKLY = 3;
+const CRYOBELL_CAP = 6;
+const CRYOBELL_RUNS = 3;
+const CRYOBELL_LAST_CALL = 36 * 3600_000; // before the weekly reset
+function getCryobellState(now = Date.now()) {
+    const week = Math.trunc((now - ALERT_WEEK_EPOCH) / 604800_000);
+    let saved = null;
+    try {
+        saved = JSON.parse(localStorage.getItem("live.cryobells"));
+    }
+    catch (e) { }
+    const clamp = (x, max) => Math.max(0, Math.min(max, Math.trunc(Number(x)) || 0));
+    return { held: clamp(saved?.held, CRYOBELL_CAP), week, runs: saved?.week == week ? clamp(saved.runs, CRYOBELL_RUNS) : 0 };
+}
+function setCryobellState(state) {
+    localStorage.setItem("live.cryobells", JSON.stringify(state));
+}
+// What's due this week. The three that form at the pillar count toward the cap whether or not they've been picked up,
+// so next week's three only fit if held + unclaimed + 3 <= 6: the rest needs spending before the reset or it's lost.
+function getCryobellDue(now = Date.now()) {
+    const state = getCryobellState(now);
+    const weekStart = ALERT_WEEK_EPOCH + state.week * 604800_000;
+    const pickupId = "cryobellpickup" + state.week;
+    const pickedUp = isOidMarkedAsCompleted(pickupId);
+    const runsLeft = CRYOBELL_RUNS - state.runs;
+    const canSpend = Math.min(state.held, runsLeft);
+    const overflow = Math.max(0, state.held + (pickedUp ? 0 : CRYOBELL_WEEKLY) + CRYOBELL_WEEKLY - CRYOBELL_CAP);
+    return {
+        ...state,
+        weekStart,
+        weekEnd: weekStart + 604800_000,
+        pickupId,
+        pickedUp,
+        spendId: "cryobellspend" + state.week, // ticked: no "to spend" reminder this week
+        runsLeft,
+        canSpend,
+        mustSpend: Math.min(overflow, canSpend),
+    };
 }
 // Elite Deep Archimedea (CT_LAB) & Elite Temporal Archimedea (CT_HEX). A few world-state tags are named differently
 // in the dictionary (same mapping as conquestRiskTagToLoc & conquestVariableTagToLoc in live.ts).
@@ -581,6 +626,41 @@ function alertCollectEvents() {
                     attrs: {},
                 });
             }
+        }
+    }
+    // Cryobells, from the count on the Cryobells card: pick up this week's, spend them, and a last call before the
+    // reset when some would otherwise be lost.
+    {
+        const due = getCryobellDue();
+        if (!due.pickedUp) {
+            events.push({
+                id: due.pickupId,
+                kind: "cryobell",
+                activation: due.weekStart,
+                expiry: due.weekEnd,
+                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")",
+                attrs: {},
+            });
+        }
+        if (due.canSpend > 0) {
+            events.push({
+                id: due.spendId,
+                kind: "cryobell",
+                activation: due.weekStart,
+                expiry: due.weekEnd,
+                label: "Cryobells: " + due.held + " to spend, " + due.runsLeft + " Icebind run" + (due.runsLeft == 1 ? "" : "s") + " left this week",
+                attrs: {},
+            });
+        }
+        if (due.mustSpend > 0) {
+            events.push({
+                id: "cryobelllastcall" + due.week,
+                kind: "cryobell",
+                activation: due.weekEnd - CRYOBELL_LAST_CALL,
+                expiry: due.weekEnd,
+                label: "Cryobells: run The Icebind " + due.mustSpend + " more time" + (due.mustSpend == 1 ? "" : "s") + " before the weekly reset, or next week's won't fit",
+                attrs: {},
+            });
         }
     }
     // Vendor restocks: each vendor offer is one event per restock.
@@ -1261,6 +1341,9 @@ function renderAlertSettings() {
         }
         else {
             body.appendChild(alertRenderSchedule(rule, true));
+        }
+        if (rule.kind == "cryobell") {
+            body.appendChild(alertEl("div", "small text-secondary mb-2", "Uses the count on the Cryobells card: picking up this week's three, spending them, and a last call 36 hours before the weekly reset if some would be lost."));
         }
         if (rule.kind == "standing") {
             body.appendChild(alertEl("div", "small text-secondary mb-2", "Matches the syndicates you star (★) on the Daily Standing card, until you tick them as capped for the day."));

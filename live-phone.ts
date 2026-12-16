@@ -12,7 +12,7 @@ interface IPhoneMe {
 	syncedAt: number | null;
 }
 
-const PHONE_SYNCED_KEYS = ["live.alerts.config", "oids_completed", "live.standing.starred"];
+const PHONE_SYNCED_KEYS = ["live.alerts.config", "oids_completed", "live.standing.starred", "live.cryobells"];
 
 let phoneMe: IPhoneMe | undefined;
 let phoneLastSynced = "";

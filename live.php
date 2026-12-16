@@ -203,6 +203,12 @@
 						</div>
 						<div class="card mb-3">
 							<div class="card-header d-flex">
+								<h5 class="mb-0"><span data-collapse-toggle="cryobells"></span> <span id="cryobells-header">Cryobells</span></h5>
+							</div>
+							<div class="card-body" id="cryobells-body"></div>
+						</div>
+						<div class="card mb-3">
+							<div class="card-header d-flex">
 								<h5 class="mb-0"><span data-collapse-toggle="weekly-missions"></span> <span id="circuit-header">Weekly Missions</h5>
 								<a class="m-auto me-0" data-notif-toggle="circuit"></a>
 							</div>
@@ -462,10 +468,10 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="supplemental-data/liveDefaults.js?lv1"></script>
-	<script src="typestripped/live.js?lv14"></script>
-	<script src="typestripped/live-alerts.js?lv21"></script>
-	<script src="supplemental-data/liveLayout.js?lv1"></script>
+	<script src="typestripped/live.js?lv15"></script>
+	<script src="typestripped/live-alerts.js?lv22"></script>
+	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
-	<script src="typestripped/live-phone.js?lv1"></script>
+	<script src="typestripped/live-phone.js?lv2"></script>
 </body>
 </html>
