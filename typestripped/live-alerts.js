@@ -80,8 +80,9 @@ function alertVendorCycle(period, now) {
     const cycle = Math.trunc(now / length);
     return { suffix: (period == "8h" ? "8h" : "") + cycle, start: cycle * length, end: (cycle + 1) * length };
 }
-// Cryobells (The Icebind): three form each week (weekly reset) at the ice pillar atop Yuvan Peak, at most six can be
-// stockpiled, and The Icebind can be run three times a week, using one Cryobell each. The game doesn't tell the page how
+// Cryobells (The Icebind): three form each week (weekly reset) at the ice pillar atop Yuvan Peak and wait there until
+// picked up, or until the next reset, when they're lost. At most six can be held (the pillar's three don't count until
+// picked up, so you can hold six with three more waiting), and The Icebind can be run three times a week, using one Cryobell each. The game doesn't tell the page how
 // many someone holds, so the Cryobells card keeps a hand-entered count in live.cryobells: { held, week, runs }, where
 // runs counts this week's Icebind runs (week = the week it was counted in; a new week starts at 0).
 const CRYOBELL_WEEKLY = 3;
@@ -101,8 +102,8 @@ function getCryobellState(now = Date.now()) {
 function setCryobellState(state) {
     localStorage.setItem("live.cryobells", JSON.stringify(state));
 }
-// What's due this week. The three that form at the pillar count toward the cap whether or not they've been picked up,
-// so next week's three only fit if held + unclaimed + 3 <= 6: the rest needs spending before the reset or it's lost.
+// What's due this week. The pillar's three are lost at the reset unless picked up, and only fit in full if at most three
+// are held then: mustSpend is how many to spend before picking up (as far as this week's runs allow).
 function getCryobellDue(now = Date.now()) {
     const state = getCryobellState(now);
     const weekStart = ALERT_WEEK_EPOCH + state.week * 604800_000;
@@ -110,7 +111,7 @@ function getCryobellDue(now = Date.now()) {
     const pickedUp = isOidMarkedAsCompleted(pickupId);
     const runsLeft = CRYOBELL_RUNS - state.runs;
     const canSpend = Math.min(state.held, runsLeft);
-    const overflow = Math.max(0, state.held + (pickedUp ? 0 : CRYOBELL_WEEKLY) + CRYOBELL_WEEKLY - CRYOBELL_CAP);
+    const overflow = pickedUp ? 0 : Math.max(0, state.held + CRYOBELL_WEEKLY - CRYOBELL_CAP);
     return {
         ...state,
         weekStart,
@@ -638,7 +639,8 @@ function alertCollectEvents() {
                 kind: "cryobell",
                 activation: due.weekStart,
                 expiry: due.weekEnd,
-                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")",
+                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")"
+                    + (due.mustSpend > 0 ? "; spend " + due.mustSpend + " first so they all fit" : ""),
                 attrs: {},
             });
         }
@@ -652,13 +654,14 @@ function alertCollectEvents() {
                 attrs: {},
             });
         }
-        if (due.mustSpend > 0) {
+        if (!due.pickedUp) {
             events.push({
                 id: "cryobelllastcall" + due.week,
                 kind: "cryobell",
                 activation: due.weekEnd - CRYOBELL_LAST_CALL,
                 expiry: due.weekEnd,
-                label: "Cryobells: run The Icebind " + due.mustSpend + " more time" + (due.mustSpend == 1 ? "" : "s") + " before the weekly reset, or next week's won't fit",
+                label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak before the weekly reset, or they're lost"
+                    + (due.mustSpend > 0 ? " (spend " + due.mustSpend + " first so they all fit)" : ""),
                 attrs: {},
             });
         }
@@ -1343,7 +1346,7 @@ function renderAlertSettings() {
             body.appendChild(alertRenderSchedule(rule, true));
         }
         if (rule.kind == "cryobell") {
-            body.appendChild(alertEl("div", "small text-secondary mb-2", "Uses the count on the Cryobells card: picking up this week's three, spending them, and a last call 36 hours before the weekly reset if some would be lost."));
+            body.appendChild(alertEl("div", "small text-secondary mb-2", "Uses the count on the Cryobells card: picking up this week's three, spending them, and a last call 36 hours before the weekly reset if this week's are still on the pillar."));
         }
         if (rule.kind == "standing") {
             body.appendChild(alertEl("div", "small text-secondary mb-2", "Matches the syndicates you star (★) on the Daily Standing card, until you tick them as capped for the day."));

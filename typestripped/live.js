@@ -854,18 +854,17 @@ function renderCryobells() {
     const status = document.createElement("p");
     status.className = "mb-0 small";
     const todo = [];
+    if (due.mustSpend > 0) {
+        todo.push("spend " + due.mustSpend + " first so all " + CRYOBELL_WEEKLY + " fit");
+    }
     if (!due.pickedUp) {
-        todo.push("pick up " + CRYOBELL_WEEKLY);
+        todo.push("pick up " + CRYOBELL_WEEKLY + " before the reset or they're lost");
+        if (Date.now() >= due.weekEnd - 36 * 3600_000) {
+            status.className = "mb-0 small fw-bold text-warning";
+        }
     }
     if (due.canSpend > 0) {
         todo.push(due.canSpend + " to spend this week");
-    }
-    if (due.mustSpend > 0) {
-        status.className = "mb-0 small fw-bold text-warning";
-        todo.push(due.mustSpend + " must be spent before the reset or next week's won't fit");
-    }
-    else if (due.held + (due.pickedUp ? 0 : CRYOBELL_WEEKLY) > CRYOBELL_CAP) {
-        todo.push("over the cap of " + CRYOBELL_CAP + ": spend some before picking up");
     }
     status.textContent = todo.length ? "Due: " + todo.join(" · ") + "." : "Nothing due this week.";
     if (due.canSpend > 0) {
