@@ -13,6 +13,10 @@ __DOMAIN__ {
 
 	encode zstd gzip
 
+	# alertd (C:\Users\Kyle\alertd, the alertd service): /alertd/api. It checks Access tokens and source tokens itself.
+	handle /alertd/* {
+		reverse_proxy 127.0.0.1:8792
+	}
 	# Phone alerts (server/wf-alerts.js, the wf-alerts service). It checks Cloudflare Access's signed token itself.
 	handle /api/* {
 		reverse_proxy 127.0.0.1:8791
