@@ -86,6 +86,7 @@ interface IAlertEvent {
 	expiry:        number; // ALERT_NO_EXPIRY for events that end when completed (invasions)
 	label:      string;
 	attrs:      Partial<Record<TAlertField, string[]>>;
+	period?:    TAlertVendorPeriod; // the cycle it repeats on, when its own start & end don't show it (see alertEventPeriod)
 }
 
 const ALERT_CONFIG_KEY = "live.alerts.config";
@@ -815,6 +816,7 @@ function alertCollectEvents(): IAlertEvent[]
 			activation: cycle.start,
 			expiry: cycle.end,
 			label: "Restocked: " + info.name,
+			period: info.period,
 			attrs: {
 				vendor: [vendor],
 			},
@@ -1026,6 +1028,22 @@ function alertDescribeMatch(match: IAlertMatch): string
 // soonest to expire first.
 let alertCompletedListOpen = false;
 
+// Which cycle an event repeats on, for marking 8-hourly, daily & weekly ones in the matches card: its own period if it
+// has one, else from how long it's up (fissures, bounties & invasions get none).
+function alertEventPeriod(event: IAlertEvent): TAlertVendorPeriod | undefined
+{
+	if (event.period)
+	{
+		return event.period;
+	}
+	if (event.expiry == ALERT_NO_EXPIRY)
+	{
+		return undefined;
+	}
+	const hours = (event.expiry - event.activation) / 3600_000;
+	return hours >= 6 * 24 ? "weekly" : hours >= 20 ? "daily" : hours >= 7 && hours <= 9 ? "8h" : undefined;
+}
+
 function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }[], completed: IAlertEvent[]): void
 {
 	const card = document.getElementById("alert-matches-card");
@@ -1049,8 +1067,13 @@ function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }
 		const tbody = alertEl("tbody");
 		for (const { event, match } of open.sort((a, b) => a.event.expiry - b.event.expiry))
 		{
-			const tr = alertEl("tr", "alert-match");
+			const period = alertEventPeriod(event);
+			const tr = alertEl("tr", "alert-match" + (period ? " alert-period-" + period : ""));
 			const kind = alertEl("th", "text-nowrap", alertMatchIcon(match) + " " + alertKindNames[event.kind]);
+			if (period)
+			{
+				kind.append(" ", alertEl("span", "alert-period-tag", period == "8h" ? "8h" : period));
+			}
 			kind.title = alertDescribeMatch(match);
 			tr.appendChild(kind);
 			const td = alertEl("td");
