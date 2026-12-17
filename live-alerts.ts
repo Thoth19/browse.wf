@@ -1120,20 +1120,26 @@ function alertDescribeMatch(match: IAlertMatch): string
 // soonest to expire first.
 let alertCompletedListOpen = false;
 
-// Which cycle an event repeats on, for marking 8-hourly, daily & weekly ones in the matches card: its own period if it
-// has one, else from how long it's up. Fissures, bounties & invasions get none (bounties & invasions have no known start).
-function alertEventPeriod(event: IAlertEvent): TAlertVendorPeriod | undefined
+// Which cycle an event repeats on, for marking weekly, daily, 8-hourly & shorter ones in the matches card: its own period
+// if it has one, else from how long it's up. Bounties have no known start, but their cycle is 2.5 hours; invasions run
+// until done, so get none.
+type TAlertPeriod = TAlertVendorPeriod | "short";
+function alertEventPeriod(event: IAlertEvent): TAlertPeriod | undefined
 {
 	if (event.period)
 	{
 		return event.period;
 	}
-	if (event.expiry == ALERT_NO_EXPIRY || event.activation <= 0)
+	if (event.expiry == ALERT_NO_EXPIRY)
 	{
 		return undefined;
 	}
+	if (event.activation <= 0)
+	{
+		return event.kind == "bounty" ? "short" : undefined;
+	}
 	const hours = (event.expiry - event.activation) / 3600_000;
-	return hours >= 6 * 24 ? "weekly" : hours >= 20 ? "daily" : hours >= 7 && hours <= 9 ? "8h" : undefined;
+	return hours >= 6 * 24 ? "weekly" : hours >= 20 ? "daily" : hours >= 7 ? "8h" : "short";
 }
 
 function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }[], completed: IAlertEvent[]): void
@@ -1164,7 +1170,7 @@ function renderAlertMatchesCard(open: { event: IAlertEvent, match: IAlertMatch }
 			const kind = alertEl("th", "text-nowrap", alertMatchIcon(match) + " " + alertKindNames[event.kind]);
 			if (period)
 			{
-				kind.append(" ", alertEl("span", "alert-period-tag", period == "8h" ? "8h" : period));
+				kind.append(" ", alertEl("span", "alert-period-tag", period == "short" ? "<8h" : period));
 			}
 			kind.title = alertDescribeMatch(match);
 			tr.appendChild(kind);
