@@ -834,12 +834,12 @@ function alertDescribeMatch(match) {
 // soonest to expire first.
 let alertCompletedListOpen = false;
 // Which cycle an event repeats on, for marking 8-hourly, daily & weekly ones in the matches card: its own period if it
-// has one, else from how long it's up (fissures, bounties & invasions get none).
+// has one, else from how long it's up. Fissures, bounties & invasions get none (bounties & invasions have no known start).
 function alertEventPeriod(event) {
     if (event.period) {
         return event.period;
     }
-    if (event.expiry == ALERT_NO_EXPIRY) {
+    if (event.expiry == ALERT_NO_EXPIRY || event.activation <= 0) {
         return undefined;
     }
     const hours = (event.expiry - event.activation) / 3600_000;
