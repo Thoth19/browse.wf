@@ -634,6 +634,7 @@ function alertCollectEvents() {
             events.push({
                 id: due.pickupId,
                 kind: "cryobell",
+                period: "weekly",
                 activation: due.weekStart,
                 expiry: due.weekEnd,
                 label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak (holding " + due.held + ")" + spendFirst,
@@ -642,6 +643,7 @@ function alertCollectEvents() {
             events.push({
                 id: "cryobelllastcall" + due.week,
                 kind: "cryobell",
+                period: "weekly",
                 activation: due.weekEnd - CRYOBELL_LAST_CALL,
                 expiry: due.weekEnd,
                 label: "Cryobells: pick up this week's " + CRYOBELL_WEEKLY + " at Yuvan Peak before the weekly reset, or they're lost" + spendFirst,
@@ -653,6 +655,7 @@ function alertCollectEvents() {
             events.push({
                 id: "cryobellover" + due.week,
                 kind: "cryobell",
+                period: "weekly",
                 activation: due.weekStart,
                 expiry: due.weekEnd,
                 label: "Cryobells: holding " + due.held + " (reminder at " + due.threshold + "+): run The Icebind to spend some",
@@ -669,6 +672,7 @@ function alertCollectEvents() {
             activation: cycle.start,
             expiry: cycle.end,
             label: "Restocked: " + info.name,
+            period: info.period,
             attrs: {
                 vendor: [vendor],
             },
@@ -829,6 +833,18 @@ function alertDescribeMatch(match) {
 // The summary card at the top of the page: everything currently highlighted green and not marked as completed,
 // soonest to expire first.
 let alertCompletedListOpen = false;
+// Which cycle an event repeats on, for marking 8-hourly, daily & weekly ones in the matches card: its own period if it
+// has one, else from how long it's up (fissures, bounties & invasions get none).
+function alertEventPeriod(event) {
+    if (event.period) {
+        return event.period;
+    }
+    if (event.expiry == ALERT_NO_EXPIRY) {
+        return undefined;
+    }
+    const hours = (event.expiry - event.activation) / 3600_000;
+    return hours >= 6 * 24 ? "weekly" : hours >= 20 ? "daily" : hours >= 7 && hours <= 9 ? "8h" : undefined;
+}
 function renderAlertMatchesCard(open, completed) {
     const card = document.getElementById("alert-matches-card");
     if (!card) {
@@ -847,8 +863,12 @@ function renderAlertMatchesCard(open, completed) {
         const table = alertEl("table", "table table-sm table-hover table-borderless mb-0");
         const tbody = alertEl("tbody");
         for (const { event, match } of open.sort((a, b) => a.event.expiry - b.event.expiry)) {
-            const tr = alertEl("tr", "alert-match");
+            const period = alertEventPeriod(event);
+            const tr = alertEl("tr", "alert-match" + (period ? " alert-period-" + period : ""));
             const kind = alertEl("th", "text-nowrap", alertMatchIcon(match) + " " + alertKindNames[event.kind]);
+            if (period) {
+                kind.append(" ", alertEl("span", "alert-period-tag", period == "8h" ? "8h" : period));
+            }
             kind.title = alertDescribeMatch(match);
             tr.appendChild(kind);
             const td = alertEl("td");

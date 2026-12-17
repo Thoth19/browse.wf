@@ -17,6 +17,11 @@
 		span.alert-match, p.alert-match { background: rgba(var(--bs-success-rgb), .25); }
 		.alert-reject { color: var(--bs-danger) !important; cursor: help; }
 		.alert-match-marker { cursor: help; }
+		tr.alert-period-8h { --alert-period: var(--bs-info); }
+		tr.alert-period-daily { --alert-period: var(--bs-warning); }
+		tr.alert-period-weekly { --alert-period: #c29ffa; }
+		tr[class*="alert-period-"] > th:first-child { border-left: 3px solid var(--alert-period); }
+		.alert-period-tag { color: var(--alert-period); font-size: .75em; font-weight: normal; border: 1px solid var(--alert-period); border-radius: .5em; padding: 0 .35em; vertical-align: .1em; }
 		.card:has([data-collapse-toggle].engaged) {
 			& .card-header { border-bottom: none }
 			& > :not(.card-header) { display: none !important }
@@ -469,7 +474,7 @@
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="supplemental-data/liveDefaults.js?lv2"></script>
 	<script src="typestripped/live.js?lv17"></script>
-	<script src="typestripped/live-alerts.js?lv24"></script>
+	<script src="typestripped/live-alerts.js?lv25"></script>
 	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
 	<script src="typestripped/live-phone.js?lv2"></script>
