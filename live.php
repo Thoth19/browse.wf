@@ -375,7 +375,7 @@
 						</table>
 						<div class="d-none" id="tau-bounties">
 							<h5 class="mt-3">Tau (Fornax)</h5>
-							<p class="small text-body-secondary mb-2">Each location's missions. Their challenges change every rotation and aren't in the game's feed yet.</p>
+							<p class="small text-body-secondary mb-2">Each location's missions, alphabetically. Their order and challenges change every rotation and aren't in the game's feed yet.</p>
 							<table class="table table-hover table-sm table-borderless mb-0" id="tau-bounties-table"></table>
 						</div>
 					</div>
@@ -479,7 +479,7 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="supplemental-data/liveDefaults.js?lv2"></script>
-	<script src="typestripped/live.js?lv19"></script>
+	<script src="typestripped/live.js?lv20"></script>
 	<script src="typestripped/live-alerts.js?lv28"></script>
 	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
