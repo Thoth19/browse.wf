@@ -341,11 +341,23 @@ function alertMissionTypeName(missionType) {
 function alertNodeLocation(node) {
     return dict[node.name] + ", " + dict[node.systemName];
 }
+// The game shows one fissure per Tau node, the one that started last, while the world state can list two there
+// (one normal, one Steel Path) for a while; the older one isn't playable, so it gets no event.
+function alertIsOlderTauFissure(fissure, all) {
+    if (!fissure.Node.startsWith("TauNode")) {
+        return false;
+    }
+    const start = (x) => parseInt(x.Activation.$date.$numberLong);
+    return all.some(x => x !== fissure && x.Node == fissure.Node && start(x) > start(fissure) && start(x) <= Date.now());
+}
 function alertCollectEvents() {
     const events = [];
     const worldState = window.worldState;
     if (worldState) {
         for (const fissure of worldState.ActiveMissions ?? []) {
+            if (alertIsOlderTauFissure(fissure, worldState.ActiveMissions)) {
+                continue;
+            }
             // A node newer than the export data (e.g. Tau, until it's added) still gets an event, from what the world
             // state says: its mission type, which the game may show under another name, and no faction.
             const node = ExportRegions[fissure.Node];
