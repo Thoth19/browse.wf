@@ -881,8 +881,16 @@ function alertLoadSent(): Record<string, number>
 	}
 }
 
+// While the rules are open for editing nothing is sent: a rule that's still being narrowed down would fire for
+// everything it matches so far. Closing the editor checks again with the finished rules.
+let alertEditing = false;
+
 function evaluateAlertRules(): void
 {
+	if (alertEditing)
+	{
+		return;
+	}
 	if (!alertConfig.enabled || !(window as any).ExportRegions || !(window as any).dict)
 	{
 		return;
@@ -1801,6 +1809,7 @@ function updateAlertRulesButton(): void
 updateAlertRulesButton();
 document.getElementById("alert-rules-modal").addEventListener("show.bs.modal", async () =>
 {
+	alertEditing = true;
 	document.getElementById("alert-rules-body").textContent = "Loading...";
 	await dicts_promise;
 	await Promise.all([ ExportRegions_promise, ExportChallenges_promise, ExportMissionTypes_promise, ExportFactions_promise ]);
@@ -1808,6 +1817,12 @@ document.getElementById("alert-rules-modal").addEventListener("show.bs.modal", a
 	alertOptionsCache = undefined; // reward options depend on the invasions currently running
 	alertConfig = alertLoadConfig(); // pick up changes made in another tab
 	renderAlertSettings();
+});
+
+document.getElementById("alert-rules-modal").addEventListener("hidden.bs.modal", () =>
+{
+	alertEditing = false;
+	alertLoadRewardNames().then(() => evaluateAlertRules());
 });
 
 function alertLoadRewardNames(): Promise<void>
