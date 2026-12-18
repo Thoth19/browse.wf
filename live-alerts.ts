@@ -602,6 +602,8 @@ function alertIsOlderTauFissure(fissure: any, all: any[]): boolean
 	return all.some(x => x !== fissure && x.Node == fissure.Node && start(x) > start(fissure) && start(x) <= Date.now());
 }
 
+const ALERT_TAU_INCURSION_NODE = "TauIncursion";
+
 function alertCollectEvents(): IAlertEvent[]
 {
 	const events: IAlertEvent[] = [];
@@ -789,6 +791,20 @@ function alertCollectEvents(): IAlertEvent[]
 					faction: [node.faction],
 				},
 			});
+		});
+		// Tau's daily Steel Path incursion isn't in any data we have, so it's one event with no mission, under a stand-in
+		// node (ALERT_TAU_INCURSION_NODE) that a rule can allow, so it can at least be highlighted every day.
+		events.push({
+			id: "incursion:" + window.incursions_expiry + ":tau",
+			kind: "incursion",
+			activation: window.incursions_expiry - 86400000,
+			expiry: window.incursions_expiry,
+			label: "Steel Path Incursion: Tau (check the star chart for its mission)",
+			attrs: {
+				missionType: [],
+				node: [ALERT_TAU_INCURSION_NODE],
+				faction: [],
+			},
 		});
 	}
 	// The Circuit's weekly choices: Warframes in normal mode, Incarnon Genesis adapters in Steel Path. Each mode is one
@@ -1314,6 +1330,7 @@ function alertGetOptions(): Record<TAlertField, [string, string][]>
 					return [x, extra ? extra.name + ", " + extra.systemName + " (" + extra.missionName + ")" : x + " (not in browse.wf's data yet)"] as [string, string];
 				})
 				.sort((a, b) => a[1].localeCompare(b[1])),
+			[ALERT_TAU_INCURSION_NODE, "Tau Steel Path incursion (node unknown)"],
 		],
 		faction: Object.entries(ExportFactions).map(([key, value]) => [key, toTitleCase(dict[value.name] ?? key)] as [string, string]).sort(byLabel),
 		modifier: Object.entries(sortieModifiers).filter(([key]) => key != "SORTIE_MODIFIER_POISON").map(([key, value]) => [key, value] as [string, string]).sort(byLabel),
