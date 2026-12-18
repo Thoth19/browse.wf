@@ -1393,7 +1393,8 @@ async function updateTauBounties()
 		th.textContent = location.split(", ")[0];
 		tr.appendChild(th);
 		const td = document.createElement("td");
-		td.textContent = missions.join(" · ");
+		// Alphabetical: the board's own order changes from rotation to rotation
+		td.textContent = [...missions].sort().join(" · ");
 		tr.appendChild(td);
 		table.appendChild(tr);
 	}
