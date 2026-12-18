@@ -27,10 +27,11 @@ function phoneSettingsSnapshot() {
         settings: Object.fromEntries(PHONE_SYNCED_KEYS.map(key => [key, localStorage.getItem(key)])),
     });
 }
-// Copies the settings to the server if they changed since the last copy.
+// Copies the settings to the server if they changed since the last copy. Not while the alert rules are open for
+// editing, so the server doesn't alert on a rule that's still being narrowed down; closing the editor copies them.
 async function phoneSync() {
     const snapshot = phoneSettingsSnapshot();
-    if (!phoneMe || snapshot == phoneLastSynced) {
+    if (!phoneMe || snapshot == phoneLastSynced || document.getElementById("alert-rules-modal")?.classList.contains("show")) {
         return;
     }
     try {
@@ -128,6 +129,7 @@ function phoneRender(message) {
     await phoneSync();
     setInterval(phoneSync, 5000);
     document.addEventListener("visibilitychange", () => phoneSync());
+    document.getElementById("alert-rules-modal")?.addEventListener("hidden.bs.modal", () => phoneSync());
     // While a link is pending, and whenever the menu is opened, pick up the connection made in Telegram
     setInterval(async () => {
         if (phoneWaitingForLink > Date.now() && !phoneMe?.telegram) {

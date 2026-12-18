@@ -485,6 +485,6 @@
 	<script src="typestripped/live-alerts.js?lv30"></script>
 	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>
-	<script src="typestripped/live-phone.js?lv2"></script>
+	<script src="typestripped/live-phone.js?lv3"></script>
 </body>
 </html>
