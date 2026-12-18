@@ -155,6 +155,7 @@
 								<span class="d-block mb-1">&nbsp;</span>
 								<span class="d-block mb-1">&nbsp;</span>
 								<span class="d-block">&nbsp;</span>
+								<div class="mt-1" id="tau-incursion"><b>Tau</b>: check the star chart (not in the game's feed)</div>
 							</div>
 						</div>
 						<div class="card mb-3">
@@ -404,7 +405,7 @@
 	</div>
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<script src="typestripped/live.js?lv6"></script>
-	<script src="typestripped/live-alerts.js?lv24"></script>
+	<script src="typestripped/live.js?lv7"></script>
+	<script src="typestripped/live-alerts.js?lv25"></script>
 </body>
 </html>

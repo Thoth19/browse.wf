@@ -232,6 +232,7 @@ async function updateIncursionsLocalised() {
         elms[i].appendChild(b);
         elms[i].innerHTML += " (" + (100 + node.minEnemyLevel) + "-" + (100 + node.maxEnemyLevel) + ")" + " @ " + dict[node.name] + ", " + dict[node.systemName];
     }
+    document.getElementById("tau-incursion")?.setAttribute("data-alert-id", "incursion:" + window.incursions_expiry + ":tau");
     refreshAlertHighlights();
 }
 function updateIncursions() {
