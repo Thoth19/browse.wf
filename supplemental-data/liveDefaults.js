@@ -3,9 +3,10 @@
 // anything the visitor changes or turns off afterwards stays that way. Bump the version to offer keys added later.
 // addRules: alert rules appended (once, with that version) to a browser's rules unless it has one with the same id.
 window.liveDefaultSettings = {
-	version: 2,
+	version: 3,
 	addRules: [
 		{ id: "cryobells-default", name: "Cryobells: pick up & spend down", enabled: true, kind: "cryobell", filters: {} },
+		{ id: "tau-incursion-default", name: "Tau Steel Path incursion (check in game)", enabled: true, kind: "incursion", filters: { node: { allow: ["TauIncursion"], deny: [] } }, mode: "highlight" },
 	],
 	// Exported from Thoth19's own browser on 2026-12-15 (the layout lives in liveLayout.js)
 	settings: {
