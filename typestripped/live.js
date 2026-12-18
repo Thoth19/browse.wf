@@ -909,6 +909,15 @@ const fissureTiers = {
     VoidT6: "Omnia",
 };
 const tauNodes_promise = loadScriptPromise("supplemental-data/tauNodes.js").catch(e => console.error(e));
+// The game shows one fissure per Tau node, the one that started last, while the world state can list two there
+// (one normal, one Steel Path) for a while; the older one isn't playable, so it's left out.
+function isOlderTauFissure(fissure, all) {
+    if (!fissure.Node.startsWith("TauNode")) {
+        return false;
+    }
+    const start = (x) => parseInt(x.Activation.$date.$numberLong);
+    return all.some(x => x !== fissure && x.Node == fissure.Node && start(x) > start(fissure) && start(x) <= Date.now());
+}
 async function updateFissures() {
     await tauNodes_promise;
     await dict_promise;
@@ -917,6 +926,9 @@ async function updateFissures() {
     await ExportMissionTypes_promise;
     const fissures = [];
     for (const fissure of window.worldState.ActiveMissions) {
+        if (isOlderTauFissure(fissure, window.worldState.ActiveMissions)) {
+            continue;
+        }
         fissures.push({
             Category: (fissure.Node.startsWith("TauNode") ? "tau-" : "") + (fissure.Hard ? "sp-fissures" : "fissures"),
             Hard: fissure.Hard,
