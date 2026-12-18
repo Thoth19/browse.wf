@@ -1360,6 +1360,47 @@ const fissureTiers = {
 
 const tauNodes_promise = loadScriptPromise("supplemental-data/tauNodes.js").catch(e => console.error(e));
 
+// Tau bounty boards: a location with several nodes (Lastbloom Lounge, Elder Rustgarden, Manifold 90-BF) offers a
+// bounty for each of its nodes' missions. The challenges aren't in the world state, so only the missions are shown.
+async function updateTauBounties()
+{
+	await tauNodes_promise;
+	const nodes: Record<string, { name: string, systemName: string, missionName: string }> = (window as any).tauNodes ?? {};
+	const locations = new Map<string, string[]>();
+	for (const id of Object.keys(nodes).sort((a, b) => parseInt(a.replace(/\D/g, "")) - parseInt(b.replace(/\D/g, ""))))
+	{
+		const key = nodes[id].name + ", " + nodes[id].systemName;
+		if (!locations.has(key))
+		{
+			locations.set(key, []);
+		}
+		locations.get(key)!.push(nodes[id].missionName);
+	}
+	const table = document.getElementById("tau-bounties-table");
+	if (!table)
+	{
+		return;
+	}
+	table.innerHTML = "";
+	for (const [location, missions] of locations)
+	{
+		if (missions.length < 2)
+		{
+			continue;
+		}
+		const tr = document.createElement("tr");
+		const th = document.createElement("th");
+		th.textContent = location.split(", ")[0];
+		tr.appendChild(th);
+		const td = document.createElement("td");
+		td.textContent = missions.join(" · ");
+		tr.appendChild(td);
+		table.appendChild(tr);
+	}
+	document.getElementById("tau-bounties")!.classList.toggle("d-none", table.children.length == 0);
+}
+updateTauBounties();
+
 // The game shows one fissure per Tau node, the one that started last, while the world state can list two there
 // (one normal, one Steel Path) for a while; the older one isn't playable, so it's left out.
 function isOlderTauFissure(fissure: any, all: any[]): boolean
