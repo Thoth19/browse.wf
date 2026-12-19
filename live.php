@@ -206,7 +206,8 @@
 								<p class="mb-1">Bird 3: Archon Shard <span id="bird3shard-check"></span></p>
 								<p class="mb-1">Archimedean Yonta: 35,000 Kuva <span id="yontakuva-check"></span></p>
 								<p class="mb-1">Acrithis: Kuva for Scuttler Husks (3&times;) <span id="acrithiskuva-check"></span></p>
-								<p class="mb-0">Catulast: Aya for Distilled Lashali <span id="catulastaya-check"></span></p>
+								<p class="mb-1">Catulast: Aya for Distilled Lashali <span id="catulastaya-check"></span></p>
+								<p class="mb-0">Natahgasa <span id="natahgasa-check"></span></p>
 							</div>
 						</div>
 						<div class="card mb-3">
@@ -481,7 +482,7 @@
 	<?php require "components/commonjs.html"; ?>
 	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script src="supplemental-data/liveDefaults.js?lv3"></script>
-	<script src="typestripped/live.js?lv21"></script>
+	<script src="typestripped/live.js?lv22"></script>
 	<script src="typestripped/live-alerts.js?lv30"></script>
 	<script src="supplemental-data/liveLayout.js?lv2"></script>
 	<script src="typestripped/live-layout.js?lv3"></script>

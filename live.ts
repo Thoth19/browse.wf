@@ -1321,7 +1321,7 @@ function updateTeshin()
 		"Rifle Riven Mod",
 		"Shotgun Riven Mod"
 	][week % 8];
-	for (const name of ["teshin", "ironwake", "bird3shard", "yontakuva", "acrithiskuva", "catulastaya"])
+	for (const name of ["teshin", "ironwake", "bird3shard", "yontakuva", "acrithiskuva", "catulastaya", "natahgasa"])
 	{
 		setCompletionCheck(name + "-check", name + week);
 	}
