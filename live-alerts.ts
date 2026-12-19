@@ -165,6 +165,7 @@ const alertVendors: Record<string, { name: string, period: TAlertVendorPeriod }>
 	yontakuva: { name: "Archimedean Yonta: 35,000 Kuva", period: "weekly" },
 	acrithiskuva: { name: "Acrithis: Kuva for Scuttler Husks", period: "weekly" },
 	catulastaya: { name: "Catulast: Aya for Distilled Lashali", period: "weekly" },
+	natahgasa: { name: "Natahgasa", period: "weekly" },
 };
 const alertVendorPeriodNames: Record<TAlertVendorPeriod, string> = { "8h": "8-hour", daily: "Daily", weekly: "Weekly" };
 const ALERT_WEEK_EPOCH = 1736121600_000; // a Monday 00:00 UTC
